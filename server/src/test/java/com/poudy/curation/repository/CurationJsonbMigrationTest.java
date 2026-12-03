@@ -111,6 +111,8 @@ class CurationJsonbMigrationTest {
                         jdbc.queryForObject("select blocks::text from curation where id = 12", String.class)
                     )
                 ).extracting(block -> block.id()).endsWith(linkId);
+                connection.commit();
+                migration(dataSource, schema, "latest").migrate();
                 assertThat(new SitemapRepository(jdbc).findPublishedCurationUpdates())
                     .extracting(ContentUpdate::id).containsExactly(4L, 12L);
             }
