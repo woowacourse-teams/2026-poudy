@@ -28,7 +28,7 @@ class RelatedContentUpdateTest {
     @BeforeEach
     void resetHistory() {
         jdbc.update("update ingredient set updated_at = ?", OLD);
-        jdbc.update("update product set updated_at = ?", OLD);
+        jdbc.update("update product set updated_at = ?, preview_updated_at = ?", OLD, OLD);
         jdbc.update("update brand set updated_at = ?", OLD);
         jdbc.update("update category set updated_at = ?", OLD);
         jdbc.update("update curation set updated_at = ?", OLD);
@@ -41,7 +41,7 @@ class RelatedContentUpdateTest {
 
         assertThat(updatedAt("product", 1)).isAfter(OLD);
         assertThat(jdbc.queryForObject("""
-            select greatest(b.updated_at, max(p.updated_at)) from brand b
+            select greatest(b.updated_at, max(p.preview_updated_at)) from brand b
             left join product p on p.brand_id = b.id where b.id = 1 group by b.id
             """, LocalDateTime.class)).isAfter(OLD);
         assertThat(updatedAt("product", 15)).isEqualTo(OLD);
@@ -98,6 +98,73 @@ class RelatedContentUpdateTest {
 
         jdbc.update("update product_component set name = '1제' where product_id = 1");
         assertThat(updatedAt("ingredient", 4815)).isAfter(OLD);
+    }
+
+    @Test
+    @DisplayName("성분 연결 추가·삭제는 그 제품과 성분만 갱신하고 같은 성분이 든 다른 제품과 목록은 갱신하지 않는다")
+    void ingredientLinkTouchesOnlyItsProductAndIngredient() {
+        Long ingredientId = jdbc.queryForObject(
+            """
+                select pi.ingredient_id from product_ingredient pi join product_component pc on pc.id = pi.component_id
+                where pc.product_id <> 1 and pi.ingredient_id not in (
+                    select pi1.ingredient_id from product_ingredient pi1 join product_component pc1 on pc1.id = pi1.component_id
+                    where pc1.product_id = 1)
+                order by pi.ingredient_id limit 1
+                """,
+            Long.class
+        );
+        Long otherProductId = jdbc.queryForObject("""
+            select pc.product_id from product_ingredient pi join product_component pc on pc.id = pi.component_id
+            where pi.ingredient_id = ? and pc.product_id <> 1 limit 1
+            """, Long.class, ingredientId);
+        Long componentId = jdbc.queryForObject(
+            "select id from product_component where product_id = 1 order by display_order limit 1",
+            Long.class
+        );
+
+        jdbc.update("""
+            insert into product_ingredient(component_id, ingredient_id, display_order)
+            values (?, ?, (select coalesce(max(display_order), 0) + 1 from product_ingredient where component_id = ?))
+            """, componentId, ingredientId, componentId);
+        assertLinkChangeScope(ingredientId, otherProductId);
+
+        resetHistory();
+        jdbc.update(
+            "delete from product_ingredient where component_id = ? and ingredient_id = ?",
+            componentId,
+            ingredientId
+        );
+        assertLinkChangeScope(ingredientId, otherProductId);
+    }
+
+    private void assertLinkChangeScope(long ingredientId, long otherProductId) {
+        assertThat(updatedAt("product", 1)).isAfter(OLD);
+        assertThat(updatedAt("ingredient", ingredientId)).isAfter(OLD);
+        assertThat(updatedAt("product", otherProductId)).isEqualTo(OLD);
+        assertThat(previewUpdatedAt(1)).isEqualTo(OLD);
+        assertThat(updatedAt("brand", 1)).isEqualTo(OLD);
+    }
+
+    @Test
+    @DisplayName("유사 제품 관계 변경은 그 제품만 갱신하고 추천 대상과 그 제품을 추천하는 페이지는 갱신하지 않는다")
+    void similarityTouchesOnlySourceProduct() {
+        jdbc.update("""
+            insert into product_similarity(component_id, similar_component_id, similarity_score)
+            select source.id, target.id, 0.9 from product_component source, product_component target
+            where source.product_id = 15 and target.product_id = 1
+            on conflict do nothing
+            """);
+        resetHistory();
+        jdbc.update("""
+            insert into product_similarity(component_id, similar_component_id, similarity_score)
+            select source.id, target.id, 0.8 from product_component source, product_component target
+            where source.product_id = 1 and target.product_id = 7
+            on conflict do nothing
+            """);
+        assertThat(updatedAt("product", 1)).isAfter(OLD);
+        assertThat(updatedAt("product", 7)).isEqualTo(OLD);
+        assertThat(updatedAt("product", 15)).isEqualTo(OLD);
+        assertThat(previewUpdatedAt(1)).isEqualTo(OLD);
     }
 
     @Test
@@ -160,6 +227,11 @@ class RelatedContentUpdateTest {
             select n_tup_upd from pg_stat_xact_user_tables where relid = 'product'::regclass
             """, Long.class);
         assertThat(after - before).isEqualTo(1L);
+    }
+
+    private LocalDateTime previewUpdatedAt(long productId) {
+        return jdbc
+            .queryForObject("select preview_updated_at from product where id = ?", LocalDateTime.class, productId);
     }
 
     private LocalDateTime updatedAt(String table, long id) {

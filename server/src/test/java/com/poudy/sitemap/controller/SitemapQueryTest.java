@@ -38,11 +38,15 @@ class SitemapQueryTest {
         jdbc.update("update brand set updated_at = '2026-01-01 00:00:00'");
         jdbc.update("update curation set updated_at = '2026-01-01 00:00:00'");
         jdbc.update("update ingredient set updated_at = '2026-01-01 00:00:00'");
-        jdbc.update("update product set updated_at = '2026-09-01 10:00:00' where id = 15");
+        jdbc.update(
+            """
+                update product set updated_at = '2026-09-01 10:00:00', preview_updated_at = '2026-09-01 10:00:00' where id = 15
+                """
+        );
     }
 
     @Test
-    @DisplayName("카테고리는 자기 행과 하위 카테고리까지의 제품 중 가장 늦은 수정 시각을 쓴다")
+    @DisplayName("카테고리는 자기 행과 하위 카테고리까지의 제품 카드 중 가장 늦은 수정 시각을 쓴다")
     void findsCategoryUpdates() throws Exception {
         mockMvc.perform(get("/api/sitemap")).andExpect(status().isOk())
             .andExpect(jsonPath("$.categories[*].id").value(contains(1, 2, 3, 13, 14)))
@@ -50,7 +54,7 @@ class SitemapQueryTest {
     }
 
     @Test
-    @DisplayName("브랜드는 자기 행과 제품 중 가장 늦은 수정 시각을 쓰고 제품이 없으면 자기 행의 시각을 쓴다")
+    @DisplayName("브랜드는 자기 행과 제품 카드 중 가장 늦은 수정 시각을 쓰고 제품이 없으면 자기 행의 시각을 쓴다")
     void findsBrandUpdates() throws Exception {
         mockMvc.perform(get("/api/sitemap")).andExpect(status().isOk())
             .andExpect(jsonPath("$.brands[*].id").value(contains(1, 2, 3)))
@@ -58,7 +62,7 @@ class SitemapQueryTest {
     }
 
     @Test
-    @DisplayName("게시된 큐레이션만 담고 블록에 담긴 제품의 수정 시각을 반영한다")
+    @DisplayName("게시된 큐레이션만 담고 블록에 담긴 제품 카드의 수정 시각을 반영한다")
     void findsPublishedCurationUpdates() throws Exception {
         mockMvc.perform(get("/api/sitemap")).andExpect(status().isOk())
             .andExpect(jsonPath("$.curations[*].id").value(contains(4, 12)))
@@ -80,7 +84,7 @@ class SitemapQueryTest {
     }
 
     @Test
-    @DisplayName("제품에 쓰인 성분만 담고 연결 제품이 더 최근이면 제품 수정일을 쓴다")
+    @DisplayName("제품에 쓰인 성분만 담고 연결 제품 카드가 더 최근이면 그 수정일을 쓴다")
     void findsUsedIngredientUpdates() throws Exception {
         Integer used = jdbc.queryForObject(
             "select count(distinct ingredient_id) from product_ingredient",
@@ -89,6 +93,15 @@ class SitemapQueryTest {
 
         mockMvc.perform(get("/api/sitemap")).andExpect(status().isOk())
             .andExpect(jsonPath("$.ingredients.length()").value(is(used)))
+            .andExpect(jsonPath("$.ingredients[?(@.id == 9)].updatedAt").value(contains(LATEST)));
+    }
+
+    @Test
+    @DisplayName("제품 카드에 보이지 않는 상세 변경은 목록과 성분의 수정일에 반영하지 않는다")
+    void ignoresDetailOnlyProductUpdates() throws Exception {
+        jdbc.update("update product set updated_at = '2026-11-01 00:00:00' where id = 15");
+        mockMvc.perform(get("/api/sitemap")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.brands[*].updatedAt").value(contains(SEEDED, OLD, LATEST)))
             .andExpect(jsonPath("$.ingredients[?(@.id == 9)].updatedAt").value(contains(LATEST)));
     }
 
