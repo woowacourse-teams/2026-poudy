@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  bulkDecision,
+  bulkLimit,
   changedEntries,
   changedSitemaps,
   chunks,
@@ -93,4 +95,29 @@ test("바뀐 URL 이 든 사이트맵을 한 번씩만 고른다", () => {
 test("요청 한 번에 담을 수 있는 수로 나눈다", () => {
   assert.deepEqual(chunks([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(chunks([], 2), []);
+});
+
+test("한 번에 보내는 기준은 500개와 사이트맵의 10% 중 큰 값이다", () => {
+  assert.equal(bulkLimit(3000), 500);
+  assert.equal(bulkLimit(6501), 651);
+  assert.equal(bulkLimit(0), 500);
+});
+
+test("기준을 넘지 않으면 처리 방식과 상관없이 보낸다", () => {
+  assert.equal(bulkDecision(651, 6501, "hold"), "send");
+  assert.equal(bulkDecision(0, 6501, "send"), "send");
+});
+
+test("기준을 넘으면 hold 는 멈추고 send 는 보낸다", () => {
+  assert.equal(bulkDecision(652, 6501, "hold"), "hold");
+  assert.equal(bulkDecision(6495, 6501, "send"), "send");
+});
+
+test("snapshot 은 바뀐 수와 상관없이 기록만 남긴다", () => {
+  assert.equal(bulkDecision(6495, 6501, "snapshot"), "snapshot");
+  assert.equal(bulkDecision(3, 6501, "snapshot"), "snapshot");
+});
+
+test("알 수 없는 처리 방식은 거절한다", () => {
+  assert.throws(() => bulkDecision(1, 10, "force"), /알 수 없는/);
 });
