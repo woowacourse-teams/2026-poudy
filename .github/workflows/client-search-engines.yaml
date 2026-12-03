@@ -15,6 +15,9 @@ name: Client Search Engines
 # lastmod 날짜로 고르지 않는다. 화면 기준일은 라벨을 단 날이라 머지가 늦으면 지난 날짜로 나간다.
 # 보내기에 실패하면 기록을 남기지 않아 다음 실행에서 다시 보낸다. 기록이 없으면 전부 보낸다.
 #
+# 바뀐 URL 이 기준(500개와 사이트맵의 10% 중 큰 값)을 넘으면 네이버에 보내지 않고 실패로 알린다.
+# 원인을 확인한 뒤 수동 실행의 bulk 입력으로 send(그대로 보냄)나 snapshot(기록만 갱신)을 고른다.
+#
 # 키 파일이 운영에 아직 배포되지 않았으면 네이버에는 보내지 않고 기록도 남기지 않는다.
 # schedule 은 기본 브랜치(dev)에서 돌므로 키를 바꾸면 main 에 나갈 때까지 네이버에 보내지 않는다.
 on:
@@ -24,6 +27,15 @@ on:
   schedule:
     - cron: "17 19 * * *"
   workflow_dispatch:
+    inputs:
+      bulk:
+        description: 바뀐 URL 이 기준을 넘을 때 처리 (hold 보내지 않음 / send 보냄 / snapshot 기록만 갱신)
+        type: choice
+        options:
+          - hold
+          - send
+          - snapshot
+        default: hold
   # 스크립트를 고친 PR 에서는 테스트와 시험 실행만 한다.
   pull_request:
     paths:
@@ -80,6 +92,7 @@ jobs:
         env:
           SITE_URL: ${{ vars.PRODUCTION_SITE_URL }}
           DRY_RUN: ${{ github.event_name == 'pull_request' }}
+          BULK_ACTION: ${{ inputs.bulk || 'hold' }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           GOOGLE_AUTH_FAILED: ${{ steps.google.outcome == 'failure' }}
         run: node .github/scripts/notify-search-engines.mjs

@@ -7,6 +7,9 @@ const INDEXNOW_ENDPOINT = "https://searchadvisor.naver.com/indexnow";
 const SEARCH_CONSOLE_API = "https://www.googleapis.com/webmasters/v3/sites";
 const URLS_PER_REQUEST = 10000;
 const KEY_FILE = /^([0-9a-f]{32})\.txt$/;
+const BULK_MIN_URLS = 500;
+const BULK_RATIO = 0.1;
+const BULK_ACTIONS = ["hold", "send", "snapshot"];
 
 const unescapeXml = (value) =>
   value
@@ -40,6 +43,21 @@ export function changedEntries(previous, entries) {
 
 export function changedSitemaps(entries) {
   return [...new Set(entries.map(({ sitemap }) => sitemap))];
+}
+
+/** 한 번에 보내도 되는 바뀐 URL 수. 사이트맵 거의 전체가 바뀌면 실제 변경보다 lastmod 계산을 의심한다. */
+export function bulkLimit(total) {
+  return Math.max(BULK_MIN_URLS, Math.ceil(total * BULK_RATIO));
+}
+
+/** hold: 기준을 넘으면 네이버에 보내지 않는다. send: 확인했으니 보낸다. snapshot: 보내지 않고 기록만 새로 남긴다. */
+export function bulkDecision(changedCount, total, action) {
+  if (!BULK_ACTIONS.includes(action))
+    throw new Error(`알 수 없는 대량 전송 처리 방식입니다: ${action}`);
+  if (action === "snapshot") return "snapshot";
+  if (changedCount <= bulkLimit(total)) return "send";
+  if (action === "send") return "send";
+  return "hold";
 }
 
 export function chunks(items, size) {
@@ -216,22 +234,49 @@ async function main() {
   const changed = changedEntries(await readSnapshot(snapshot), entries);
   const urls = changed.map(({ url }) => url);
   const sitemaps = changedSitemaps(changed);
+  const limit = bulkLimit(entries.length);
+  const decision = bulkDecision(
+    urls.length,
+    entries.length,
+    process.env.BULK_ACTION || "hold",
+  );
   const lines = [
     "### 검색 엔진 알림",
     "",
     `- 사이트맵 URL: ${entries.length}개`,
-    `- 바뀐 URL: ${urls.length}개`,
+    `- 바뀐 URL: ${urls.length}개 (한 번에 보내는 기준 ${limit}개)`,
     ...urls.slice(0, 20).map((url) => `  - ${url}`),
     `- 바뀐 사이트맵: ${sitemaps.join(", ") || "없음"}`,
   ];
 
   if (dryRun) {
-    await summarize([...lines, "- 시험 실행이라 보내지 않았습니다."]);
+    await summarize([
+      ...lines,
+      `- 판정: ${decision}`,
+      "- 시험 실행이라 보내지 않았습니다.",
+    ]);
+    return;
+  }
+  if (decision === "snapshot") {
+    await saveSnapshot(snapshot, entries);
+    await summarize([
+      ...lines,
+      "- 기록만 새로 남기고 검색 엔진에는 보내지 않았습니다.",
+    ]);
     return;
   }
   if (urls.length === 0) {
     await saveSnapshot(snapshot, entries);
     await summarize(lines);
+    return;
+  }
+  if (decision === "hold") {
+    const google = await notifyGoogle(siteUrl, sitemaps);
+    const naver = `- 네이버: 바뀐 URL 이 기준 ${limit}개를 넘어 보내지 않았습니다. 원인을 확인한 뒤 수동 실행에서 send 나 snapshot 을 고르세요.`;
+    await summarize([...lines, google.line, naver]);
+    console.log(`::error::${naver.slice(2)}`);
+    if (google.failed) console.log(`::error::${google.line.slice(2)}`);
+    process.exitCode = 1;
     return;
   }
 
