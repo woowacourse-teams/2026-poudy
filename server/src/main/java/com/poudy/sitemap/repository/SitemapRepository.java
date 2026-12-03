@@ -28,7 +28,7 @@ public class SitemapRepository {
     public List<ContentUpdate> findCategoryUpdates() {
         return jdbc.query(
             """
-                select c.id, greatest(c.updated_at, max(p.updated_at)) as updated_at
+                select c.id, greatest(c.updated_at, max(p.preview_updated_at)) as updated_at
                 from category c
                 left join category leaf on leaf.id = c.id or leaf.parent_id = c.id
                 left join product p on p.category_id = leaf.id
@@ -42,7 +42,7 @@ public class SitemapRepository {
     public List<ContentUpdate> findBrandUpdates() {
         return jdbc.query(
             """
-                select b.id, greatest(b.updated_at, max(p.updated_at)) as updated_at
+                select b.id, greatest(b.updated_at, max(p.preview_updated_at)) as updated_at
                 from brand b
                 left join product p on p.brand_id = b.id
                 group by b.id, b.updated_at
@@ -55,7 +55,7 @@ public class SitemapRepository {
     public List<ContentUpdate> findPublishedCurationUpdates() {
         return jdbc.query(
             """
-                select c.id, greatest(c.updated_at, max(p.updated_at)) as updated_at
+                select c.id, greatest(c.updated_at, max(p.preview_updated_at)) as updated_at
                 from curation c
                 left join lateral (
                     select product_id::bigint as id
@@ -78,7 +78,7 @@ public class SitemapRepository {
     public List<ContentUpdate> findUsedIngredientUpdates() {
         return jdbc.query(
             """
-                select i.id, greatest(i.updated_at, max(p.updated_at)) as updated_at
+                select i.id, greatest(i.updated_at, max(p.preview_updated_at)) as updated_at
                 from ingredient i
                 join product_ingredient pi on pi.ingredient_id = i.id
                 join product_component pc on pc.id = pi.component_id
