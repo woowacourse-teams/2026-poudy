@@ -8,7 +8,8 @@
 
 <p align="center">
   <a href="https://poudy.site/">파우디 서비스 바로가기</a> ·
-  <a href="https://poudy.site/about">서비스 소개</a>
+  <a href="https://poudy.site/about">서비스 소개</a> ·
+  <a href="https://woowacourse-teams.github.io/2026-poudy/">데모데이 소개 페이지</a>
 </p>
 
 <p align="center">
