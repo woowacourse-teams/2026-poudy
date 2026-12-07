@@ -1,0 +1,23 @@
+services:
+  alloy:
+    image: ${POUDY_ALLOY_IMAGE:-grafana/alloy:v1.19.2}
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    env_file:
+      - path: ${POUDY_ALLOY_ENV_FILE:-.env.alloy}
+        format: raw
+    entrypoint: ["/bin/sh", "/etc/alloy/compose-start.sh"]
+    volumes:
+      - ../monitoring/alloy-start.sh:/etc/alloy/compose-start.sh:ro
+      - ${POUDY_ALLOY_CONFIG:?set POUDY_ALLOY_CONFIG}:/etc/alloy/source.alloy:ro
+      - ../../monitoring/alloy/postgres-queries.yaml:/etc/alloy/postgres-queries.yaml:ro
+      - /:/host/root:ro,rslave
+      - /var/log:/var/log:ro
+      - /run/log:/run/log:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro
+      - alloy-data:/var/lib/alloy
+
+volumes:
+  alloy-data:

@@ -1,0 +1,61 @@
+name: poudy-frontend
+
+services:
+  frontend:
+    image: ${POUDY_FRONTEND_IMAGE:?set POUDY_FRONTEND_IMAGE}
+    restart: unless-stopped
+    init: true
+    network_mode: host
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: "3000"
+      NODE_OPTIONS: --max-old-space-size=512
+      POUDY_SERVER_API_BASE_URL: http://127.0.0.1:${POUDY_FRONTEND_INTERNAL_API_PORT:-8081}
+    mem_limit: 768m
+    pids_limit: 128
+    stop_grace_period: 20s
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /app/.next/cache:uid=1000,gid=1000,mode=0750
+    healthcheck:
+      test: ["CMD", "node", "-e", "const socket = require('node:net').connect(3000, '127.0.0.1'); socket.on('connect', () => socket.end()); socket.on('error', () => process.exit(1));"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  nginx:
+    image: ${POUDY_NGINX_IMAGE:?set POUDY_NGINX_IMAGE}
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      frontend:
+        condition: service_healthy
+    environment:
+      POUDY_BACKEND_UPSTREAM: ${POUDY_BACKEND_UPSTREAM:?set POUDY_BACKEND_UPSTREAM}
+      POUDY_FRONTEND_INTERNAL_API_PORT: ${POUDY_FRONTEND_INTERNAL_API_PORT:-8081}
+      POUDY_NGINX_TLS: ${POUDY_NGINX_TLS:-false}
+      POUDY_DATAHUB_UPSTREAM: ${POUDY_DATAHUB_UPSTREAM:-}
+      POUDY_DATAHUB_HOST: ${POUDY_DATAHUB_HOST:-datahub.poudy.site}
+    volumes:
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme-webroot:/var/www/letsencrypt:ro
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "http://127.0.0.1/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  certbot:
+    image: ${POUDY_CERTBOT_IMAGE:-certbot/certbot:v5.1.0}
+    profiles: [certificate]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme-webroot:/var/www/letsencrypt
+
+volumes:
+  letsencrypt:
+  acme-webroot:

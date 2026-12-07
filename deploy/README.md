@@ -1,5 +1,7 @@
 # 배포 실행 구성
 
+새 EC2에서 역할별 Docker Compose를 실행하는 절차는 [EC2용 Docker Compose 배포](compose/README.md)에 있습니다.
+
 ## 배포 실행 방식
 
 프론트 allocator·swap 초기화와 수동 복구는 [프론트 메모리 runbook](frontend-memory.md)을 따른다.

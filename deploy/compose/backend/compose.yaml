@@ -1,0 +1,42 @@
+name: poudy-backend
+
+services:
+  backend:
+    image: ${POUDY_BACKEND_IMAGE:?set POUDY_BACKEND_IMAGE}
+    restart: unless-stopped
+    init: true
+    # Keep the private Actuator listener and EC2 credential lookup on the host network.
+    network_mode: host
+    env_file:
+      - path: ${POUDY_BACKEND_ENV_FILE:-.env.backend}
+        format: raw
+    environment:
+      SPRING_PROFILES_ACTIVE: ${POUDY_BACKEND_PROFILES:-prod}
+      SERVER_ADDRESS: ${POUDY_BACKEND_BIND_IP:-127.0.0.1}
+      SERVER_PORT: "8080"
+    command: ["--spring.config.location=classpath:/", "--spring.config.import="]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - sessions:/var/lib/poudy-sessions
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: ${POUDY_BACKEND_CPUS:-1}
+    pids_limit: 256
+    stop_grace_period: 30s
+    logging:
+      driver: journald
+      options:
+        tag: poudy-backend
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "http://127.0.0.1:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+volumes:
+  sessions:

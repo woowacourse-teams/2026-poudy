@@ -1,0 +1,116 @@
+name: poudy-monitoring
+
+services:
+  prometheus:
+    image: ${POUDY_PROMETHEUS_IMAGE:-prom/prometheus:v3.13.5}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/poudy-prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-remote-write-receiver
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+    volumes:
+      - prometheus-config:/etc/poudy-prometheus:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: ${POUDY_GRAFANA_IMAGE:-grafana/grafana:13.0.13}
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_SERVER_ROOT_URL: ${POUDY_GRAFANA_URL:-http://localhost:3000}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${POUDY_GRAFANA_LOCAL_PORT:-3000}:3000"
+    secrets:
+      - grafana_password
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ../../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../../monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../../monitoring/grafana/dashboards:/var/lib/grafana/dashboards/poudy:ro
+
+  blackbox-exporter:
+    image: quay.io/prometheus/blackbox-exporter:v0.28.0
+    command: ["--config.file=/etc/blackbox_exporter/blackbox.yml"]
+    restart: unless-stopped
+    volumes:
+      - ../../monitoring/blackbox/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro
+    mem_limit: 128m
+
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.9.1
+    command:
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.filesystem
+      - --collector.meminfo
+      - --collector.cpu
+      - --collector.loadavg
+    pid: host
+    restart: unless-stopped
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 64m
+
+  storage-init:
+    image: busybox:1.37
+    command: ["/bin/sh", "/etc/monitoring-init.sh"]
+    environment:
+      POUDY_PROBE_PUBLIC_ENDPOINTS: ${POUDY_PROBE_PUBLIC_ENDPOINTS:-false}
+    volumes:
+      - ./monitoring-init.sh:/etc/monitoring-init.sh:ro
+      - ../../monitoring/prometheus/prometheus.yml:/etc/prometheus/source.yml:ro
+      - prometheus-config:/etc/poudy-prometheus
+      - loki-data:/loki
+      - tempo-data:/var/tempo
+
+  loki:
+    image: ${POUDY_LOKI_IMAGE:-grafana/loki:3.7.11}
+    command: ["-config.file=/etc/loki/poudy.yml"]
+    restart: unless-stopped
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+    volumes:
+      - ${POUDY_LOKI_CONFIG:-./loki.yml}:/etc/loki/poudy.yml:ro
+      - loki-data:/loki
+
+  tempo:
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    restart: on-failure:5
+    user: "10001:10001"
+    environment:
+      GOMEMLIMIT: 400MiB
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+    volumes:
+      - ../../monitoring/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    mem_limit: 512m
+
+  cloudflared:
+    image: ${POUDY_CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.0}
+    profiles: [tunnel]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    env_file:
+      - path: ${POUDY_TUNNEL_ENV_FILE:-.env.tunnel}
+        format: raw
+        required: false
+    restart: unless-stopped
+
+secrets:
+  grafana_password:
+    file: ${POUDY_GRAFANA_PASSWORD_FILE:-.env.grafana-password}
+
+volumes:
+  prometheus-config:
+  prometheus-data:
+  grafana-data:
+  loki-data:
+  tempo-data:
