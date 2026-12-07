@@ -1,0 +1,56 @@
+name: poudy-datahub
+
+services:
+  datahub:
+    image: ${POUDY_DATAHUB_IMAGE:?set POUDY_DATAHUB_IMAGE}
+    restart: unless-stopped
+    init: true
+    # Preserve the frontend EC2's source address for the API's trusted-proxy check.
+    network_mode: host
+    env_file:
+      - path: ${POUDY_DATAHUB_ENV_FILE:-.env.admin}
+        format: raw
+      - path: ${POUDY_DATAHUB_SERVICE_DB_ENV_FILE:-.env.service-db}
+        format: raw
+        required: false
+    environment:
+      POUDY_DATAHUB_BIND_IP: ${POUDY_DATAHUB_BIND_IP:?set the Data Hub private IPv4}
+    command:
+      - --http-backend
+      - fastapi
+      - --db
+      - /var/lib/poudy-datahub/poudy-data-hub.sqlite3
+      - --product-catalog-db
+      - /var/lib/poudy-datahub/poudy-data-hub.sqlite3
+      - --host
+      - ${POUDY_DATAHUB_BIND_IP:?set the Data Hub private IPv4}
+      - --port
+      - "8080"
+      - --require-admin-auth
+      - --force-read-only
+      - --trusted-proxy-ip
+      - ${POUDY_DATAHUB_TRUSTED_PROXY_IP:?set the frontend private IPv4}
+      - --trusted-proxy-host
+      - ${POUDY_DATAHUB_HOST:-datahub.poudy.site}
+      - --enable-product-catalog-import
+      - --enable-tag-worker-intake
+    volumes:
+      - hub-state:/var/lib/poudy-datahub
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=128m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 330s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, socket; socket.create_connection((os.environ['POUDY_DATAHUB_BIND_IP'], 8080), timeout=3).close()"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  hub-state:
