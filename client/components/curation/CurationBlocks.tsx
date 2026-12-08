@@ -151,7 +151,7 @@ export function CurationBlocks({ curationId, blocks }: CurationBlocksProps) {
       {blocks.map((block, index) => (
         <div
           key={block.id}
-          // eslint-disable-next-line shadcn/no-inline-styles -- design-exception: 관리자가 블록마다 정한 여백이라 토큰으로 옮길 수 없다 · 만료 2026-11-30
+          // eslint-disable-next-line shadcn/no-inline-styles -- design-exception: 관리자가 블록마다 정한 여백이라 토큰으로 옮길 수 없다 · 만료 2026-12-31
           style={{ paddingTop: block.spacingTop, paddingBottom: block.spacingBottom }}
         >
           <CurationBlock curationId={curationId} block={block} first={index === 0} />
