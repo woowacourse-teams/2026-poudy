@@ -1,0 +1,75 @@
+# EC2용 Docker Compose 배포
+
+새 Linux EC2에서 역할마다 이 저장소의 Compose 구성을 실행합니다. 운영과 스테이징은 각자의 프론트·백엔드·DB 호스트에서 같은 구성을 사용합니다. Docker Engine과 Compose 2.30 이상이 필요합니다.
+
+## 이미지 빌드와 전달
+
+저장소 루트에서 실행합니다. 기본 아키텍처는 현재 EC2와 같은 `linux/arm64`입니다. x86 EC2용을 빌드할 때는 `POUDY_PLATFORM=linux/amd64`를 지정합니다.
+
+```sh
+tag=$(git rev-parse --short HEAD)
+deploy/compose/build-images.sh backend "$tag"
+deploy/compose/build-images.sh frontend "$tag" staging
+deploy/compose/build-images.sh frontend "$tag" production
+deploy/compose/build-images.sh datahub "$tag" /path/to/poudy-private origin/main
+```
+
+백엔드 이미지는 기존 Spring Boot Dockerfile을 사용합니다. Java 21로 `bootJar`를 빌드하거나, 기존 산출물을 `POUDY_BACKEND_JAR`로 전달합니다. 프론트는 대상 Linux 아키텍처에서 Next.js와 Storybook을 기존 스크립트로 빌드합니다. 빌드에 쓰는 API는 기본값이 해당 환경의 공개 API입니다. 다른 검증용 API를 쓸 때는 `POUDY_FRONTEND_BUILD_API_URL`을 지정합니다. 브라우저가 사용하는 도메인은 기존 `deploy/config/frontend-site-*.env`에서 정합니다. PostHog와 GA를 유지하려면 기존 배포와 같은 `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`를 빌드 환경에 넣습니다.
+
+Data Hub는 비공개 저장소의 지정 커밋에서 FastAPI 코드, Vite UI, 설정과 스키마만 가져와 빌드합니다. 현재 EC2는 수동 패치를 포함할 수 있으므로 운영과 동일한 버전이 필요하면 배포 기록의 커밋과 파일을 대조합니다. 이미지는 권한을 제한한 레지스트리 또는 `docker save`와 `docker load`로 전달합니다. Data Hub 이미지는 비공개로 취급합니다. 배포할 때는 실제 이미지 태그를 지정하고 소스가 바뀌면 새 태그를 사용합니다.
+
+## 시작 순서
+
+각 EC2에서 실행할 디렉터리로 이동해 `.env.example`을 `.env`로 복사하고 필요한 값을 채웁니다. 아래 순서에서 모니터링은 먼저 독립적으로 띄울 수 있습니다.
+
+| 역할 | 실행 디렉터리 | 설정 |
+| --- | --- | --- |
+| PostgreSQL | `deploy/compose/database` | 운영은 `poudy_prod`, 스테이징은 `poudy_staging`으로 지정합니다. 초기 관리자 비밀번호 파일을 준비하고 백엔드와 Data Hub가 접속할 EC2의 사설 IPv4를 설정합니다. |
+| 백엔드 | `deploy/compose/backend` | `deploy/config/backend.env.example`을 이 디렉터리의 `.env.backend`로 복사하고 DB 접속 정보, `POUDY_DB_STATEMENT_TIMEOUT_MS`, OAuth, 이미지 버킷과 관련 설정을 넣습니다. 스테이징은 `prod,staging` 프로필을 씁니다. |
+| 프론트 | `deploy/compose/frontend` | 해당 환경의 Next.js와 Nginx 이미지, 백엔드 사설 IPv4 또는 사설 DNS와 포트를 지정합니다. |
+| Data Hub | `deploy/compose/datahub` | Data Hub의 사설 IPv4, Nginx가 연결할 때 쓰는 프론트 EC2의 사설 IPv4, 서비스 호스트 이름을 지정합니다. `.env.admin`에 `POUDY_DATA_HUB_ADMIN_PASSWORD_HASH`를 비롯한 관리자 설정을 넣고, 서비스 DB 연결과 적용 옵션은 `.env.service-db`에 둡니다. |
+| 모니터링 | `deploy/compose/monitoring` | Grafana 관리자 비밀번호 파일을 준비합니다. 컨테이너 사용자 UID 472가 파일을 읽을 수 있도록 호스트에서 소유자와 권한을 설정합니다. |
+
+PostgreSQL과 Grafana 비밀번호 파일에는 값만 한 줄로 적습니다. 백엔드와 Data Hub의 서비스 환경 파일은 값의 `$`를 그대로 전달하므로 해시에 따옴표를 덧붙이지 않습니다. AWS API를 부르는 서비스에는 새 계정에서 필요한 권한만 가진 EC2 역할을 붙입니다. 백엔드와 Data Hub는 호스트 네트워크로 EC2 메타데이터에 접근할 수 있습니다.
+
+인바운드는 프론트의 80·443과 필요한 사설 경로를 허용합니다. 백엔드와 Data Hub의 8080은 프론트만, PostgreSQL의 5432는 해당 환경의 백엔드와 Data Hub만 연결할 수 있게 설정합니다.
+
+각 디렉터리에서 같은 명령으로 실행합니다.
+
+```sh
+docker compose config --quiet
+docker compose up -d --wait
+docker compose ps
+```
+
+- **DB와 백엔드**. PostgreSQL 18의 데이터는 `pgdata`, 백엔드 로그인 세션은 `sessions` 볼륨에 저장합니다. 새 PostgreSQL은 빈 DB와 초기 관리자만 준비합니다. 서비스 계정·권한과 운영 데이터는 복원 단계에서 준비합니다. 기본 DB 연결은 사설망 TCP를 사용합니다. JDBC에 `sslmode=require`를 쓸 환경에서는 PostgreSQL에 TLS 인증서와 설정도 적용합니다. Actuator는 백엔드에서만 `http://127.0.0.1:8081/actuator/health`로 접근할 수 있습니다.
+- **프론트**. HTTP로 먼저 `/nginx-health`, `/categories`, `/api/categories`를 확인합니다. Next.js의 런타임 API는 기존과 같이 Nginx의 로컬 전용 포트 `8081`을 사용합니다. HTTPS를 켜려면 `letsencrypt` 볼륨에 기존 Nginx 템플릿이 사용하는 인증서와 키를 준비하고 `POUDY_NGINX_TLS=true`로 설정합니다. Certbot 서비스는 `certificate` 프로필로 필요할 때 실행할 수 있습니다. Storybook 도메인까지 인증서에 포함하면 HTTPS로 제공합니다. Data Hub를 연결할 호스트에서 Hub 인증서를 준비하고 `POUDY_DATAHUB_UPSTREAM`을 지정합니다.
+- **Data Hub**. 실제 SQLite와 관련 파일은 `hub-state` 볼륨에 넣을 자리를 마련했습니다. API는 SQLite 파일이 준비된 뒤 시작합니다. 빈 데이터로 기동만 검증하려면 아래 명령을 테스트 볼륨에서 한 번 실행합니다. 관리자 인증을 확인하려면 신뢰한 Nginx를 거쳐 로그인 화면과 `/api/auth/session`을 확인합니다.
+- **모니터링**. Grafana는 EC2의 `127.0.0.1:3000`에서 확인합니다. Prometheus, Loki, Tempo는 Compose 네트워크에서 요청을 받습니다. 이번 기본값은 신규 로컬 Loki 저장소입니다. 기존 S3 로그를 이어받을 때는 검증한 Loki 설정을 `POUDY_LOKI_CONFIG`로 지정합니다. 공개 경로 모니터링은 전환 이후 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`를 설정하고 `docker compose up -d`와 `docker compose restart prometheus`로 반영합니다.
+
+한 호스트에서 프론트와 백엔드를 함께 시험할 때는 프론트의 `POUDY_FRONTEND_INTERNAL_API_PORT`를 빈 포트로 지정합니다. 백엔드는 Actuator에 `8081`을 사용합니다.
+
+```sh
+# Data Hub 테스트 볼륨 초기화
+docker compose run --rm --no-deps --entrypoint python datahub \
+  scripts/manage_hub_storage.py initialize --db /var/lib/poudy-datahub/poudy-data-hub.sqlite3
+```
+
+## 호스트 관측 연결
+
+모니터링 서버에서 별도 검증용 Cloudflare Tunnel을 연결할 때는 `.env.tunnel`에 `TUNNEL_TOKEN`을 넣고 실행합니다.
+
+```sh
+docker compose --profile tunnel up -d
+```
+
+Tunnel의 내부 목적지는 Grafana `http://grafana:3000`, 메트릭 `http://prometheus:9090`, 로그 `http://loki:3100`, 트레이스 `http://tempo:4318`입니다. 수집 경로는 기존처럼 Cloudflare Access 서비스 토큰으로 제한합니다.
+
+프론트·백엔드·DB 호스트에서 Alloy를 함께 띄우려면 역할 디렉터리의 `.env`에 `POUDY_ALLOY_CONFIG`로 기존 환경별 Alloy 설정 파일을 지정합니다. 예를 들어 운영 백엔드는 `../../monitoring/alloy/production-backend.alloy`를 씁니다. `.env.alloy`에는 새 수집 대상의 `POUDY_METRICS_WRITE_URL`과 설정에 해당하는 `POUDY_LOGS_WRITE_URL`, `POUDY_TRACES_WRITE_URL`, Cloudflare Access 토큰을 넣습니다. DB는 기존 모니터링 사용자 DSN인 `PG_EXPORTER_DSN`도 지정합니다.
+
+```sh
+# 프론트·백엔드·DB 각 역할 디렉터리에서
+docker compose -f compose.yaml -f ../monitoring/alloy.compose.yaml up -d alloy
+```
+
+Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. 이전 EC2에서 관리하던 Grafana 알림 규칙, 백업 타이머와 CodeDeploy 수집기는 새 계정의 운영 설정을 연결할 때 확인합니다.

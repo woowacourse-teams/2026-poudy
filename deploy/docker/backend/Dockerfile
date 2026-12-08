@@ -26,11 +26,12 @@ WORKDIR /app
 
 # The host JAR currently shells out to prlimit and heif-convert for bounded HEIC decoding.
 # prlimit ships in util-linux, not util-linux-core, on Amazon Linux 2023.
-RUN dnf install -y libheif-tools libde265 util-linux \
+RUN dnf install -y libheif-tools libde265 util-linux curl-minimal \
     && dnf clean all \
     && rm -rf /var/cache/dnf \
     && test -x /usr/bin/prlimit \
-    && test -x /usr/bin/heif-convert
+    && test -x /usr/bin/heif-convert \
+    && install -d -m 0750 -o 10001 -g 10001 /var/lib/poudy-sessions
 
 COPY --from=webp-native /native/libwebp-imageio.so /opt/poudy/native/libwebp-imageio.so
 COPY --chown=10001:10001 app.jar /app/app.jar
