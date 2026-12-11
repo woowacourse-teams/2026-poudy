@@ -41,6 +41,22 @@ export function changedEntries(previous, entries) {
   return entries.filter(({ url, lastmod }) => previous[url] !== lastmod);
 }
 
+/**
+ * 바뀐 URL 에 다시 보낼 하위 사이트맵(예: products → /sitemap-products.xml)의 URL 을 모두 더한다.
+ * 이름이 없으면 바뀐 URL 을 그대로 두고, 맞는 하위 사이트맵이 없으면 거절한다.
+ */
+export function withResent(changed, entries, name) {
+  if (!name) return changed;
+  const pathname = `/sitemap-${name}.xml`;
+  const resent = entries.filter(
+    ({ sitemap }) => new URL(sitemap).pathname === pathname,
+  );
+  if (resent.length === 0)
+    throw new Error(`다시 보낼 하위 사이트맵 ${pathname} 이 없습니다.`);
+  const urls = new Set(changed.map(({ url }) => url));
+  return [...changed, ...resent.filter(({ url }) => !urls.has(url))];
+}
+
 export function changedSitemaps(entries) {
   return [...new Set(entries.map(({ sitemap }) => sitemap))];
 }
@@ -231,7 +247,12 @@ async function main() {
   const dryRun = process.env.DRY_RUN === "true";
   const key = await indexNowKey();
   const entries = await siteEntries(siteUrl);
-  const changed = changedEntries(await readSnapshot(snapshot), entries);
+  const resend = process.env.RESEND_SITEMAP?.trim() ?? "";
+  const changed = withResent(
+    changedEntries(await readSnapshot(snapshot), entries),
+    entries,
+    resend,
+  );
   const urls = changed.map(({ url }) => url);
   const sitemaps = changedSitemaps(changed);
   const limit = bulkLimit(entries.length);
@@ -244,6 +265,9 @@ async function main() {
     "### 검색 엔진 알림",
     "",
     `- 사이트맵 URL: ${entries.length}개`,
+    ...(resend
+      ? [`- 전체를 다시 보낼 하위 사이트맵: sitemap-${resend}.xml`]
+      : []),
     `- 바뀐 URL: ${urls.length}개 (한 번에 보내는 기준 ${limit}개)`,
     ...urls.slice(0, 20).map((url) => `  - ${url}`),
     `- 바뀐 사이트맵: ${sitemaps.join(", ") || "없음"}`,

@@ -9,6 +9,7 @@ import {
   chunks,
   sitemapEntries,
   sitemapLocations,
+  withResent,
 } from "./notify-search-engines.mjs";
 
 const PAGES = "https://poudy.site/sitemap-pages.xml";
@@ -75,6 +76,29 @@ test("이전 기록이 없으면 전부 고른다", () => {
   ];
 
   assert.deepEqual(changedEntries({}, entries), entries);
+});
+
+test("다시 보낼 하위 사이트맵의 URL 을 겹치지 않게 모두 더한다", () => {
+  const home = { url: "https://poudy.site/", lastmod: "", sitemap: PAGES };
+  const first = {
+    url: "https://poudy.site/products/1",
+    lastmod: "2026-10-20",
+    sitemap: PRODUCTS,
+  };
+  const second = {
+    url: "https://poudy.site/products/2",
+    lastmod: "2026-10-13",
+    sitemap: PRODUCTS,
+  };
+  const entries = [home, first, second];
+
+  assert.deepEqual(withResent([home, first], entries, "products"), [
+    home,
+    first,
+    second,
+  ]);
+  assert.deepEqual(withResent([home], entries, ""), [home]);
+  assert.throws(() => withResent([], entries, "product"), /없습니다/);
 });
 
 test("바뀐 URL 이 든 사이트맵을 한 번씩만 고른다", () => {
