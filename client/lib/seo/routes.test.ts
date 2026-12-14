@@ -149,8 +149,8 @@ describe("sitemap", () => {
     api.fetchIngredients.mockResolvedValue({ items: [{ id: 40 }], pagination: { hasNext: false } });
 
     const xml = await (await sitemapIndex()).text();
-    const { home, about, search, category, brand } = SCREEN_UPDATED_AT;
-    const latestPage = [home, about, search, category, brand].sort().at(-1);
+    const { home, about, category, brand } = SCREEN_UPDATED_AT;
+    const latestPage = [home, about, category, brand].sort().at(-1);
 
     expect(xml).toContain(
       `<sitemap><loc>https://poudy.site/sitemap-pages.xml</loc><lastmod>${latestPage}</lastmod></sitemap>`,
@@ -255,8 +255,6 @@ describe("sitemap", () => {
       expect.arrayContaining([
         "https://poudy.site/",
         "https://poudy.site/about",
-        "https://poudy.site/search/products",
-        "https://poudy.site/search/ingredients",
         "https://poudy.site/categories",
         "https://poudy.site/categories/10",
         "https://poudy.site/categories/11",
@@ -268,11 +266,13 @@ describe("sitemap", () => {
       ]),
     );
     expect(entries.map(({ url }) => url)).not.toContain("https://poudy.site/my-page/wishlist");
+    expect(entries.map(({ url }) => url)).not.toContain("https://poudy.site/search/products");
+    expect(entries.map(({ url }) => url)).not.toContain("https://poudy.site/search/ingredients");
     expect(api.fetchIngredients).toHaveBeenCalledTimes(2);
     expect(api.fetchSitemapProducts).toHaveBeenCalledTimes(1);
   });
 
-  it("기본 목록 크기 기준의 실제 마지막 장까지만 브랜드·부모·자식 카테고리를 등록한다", async () => {
+  it("브랜드·부모·자식 카테고리는 첫 장만 등록하고 뒤쪽 장(?page=)은 알리지 않는다", async () => {
     api.fetchCategories.mockResolvedValue({
       items: [
         {
@@ -297,18 +297,22 @@ describe("sitemap", () => {
     });
 
     const entries = await pageEntries();
-    const paginated = entries.filter(({ url }) => url.includes("?"));
+    const urls = entries.map(({ url }) => url);
 
-    expect(paginated.map(({ url }) => url)).toEqual([
-      "https://poudy.site/categories/10?page=2",
-      "https://poudy.site/categories/11?page=2",
-      "https://poudy.site/brands/20?page=2",
-      "https://poudy.site/brands/20?page=3",
-    ]);
-    expect(paginated.slice(2).map(({ lastModified }) => lastModified)).toEqual(["2099-01-01", "2099-01-01"]);
-    expect(new Set(entries.map(({ url }) => url)).size).toBe(entries.length);
+    expect(urls).toEqual(
+      expect.arrayContaining([
+        "https://poudy.site/categories/10",
+        "https://poudy.site/categories/11",
+        "https://poudy.site/categories/12",
+        "https://poudy.site/brands/20",
+        "https://poudy.site/brands/21",
+      ]),
+    );
+    expect(urls.filter((url) => url.includes("?"))).toEqual([]);
+    expect(entries.find(({ url }) => url === "https://poudy.site/brands/20")?.lastModified).toBe("2099-01-01");
+    expect(new Set(urls).size).toBe(entries.length);
     const xml = await (await pagesSitemap()).text();
-    expect(xml).toContain("<loc>https://poudy.site/brands/20?page=3</loc>");
+    expect(xml).not.toContain("?page=");
   });
 
   it("제품 사이트맵은 등록순 API의 페이지 순서를 그대로 유지한다", async () => {
@@ -361,8 +365,6 @@ describe("sitemap", () => {
 
     expect(lastModifiedOf("/")).toBe(SCREEN_UPDATED_AT.home);
     expect(lastModifiedOf("/about")).toBe(SCREEN_UPDATED_AT.about);
-    expect(lastModifiedOf("/search/products")).toBe(SCREEN_UPDATED_AT.search);
-    expect(lastModifiedOf("/search/ingredients")).toBe(SCREEN_UPDATED_AT.search);
     expect(lastModifiedOf("/categories")).toBe(SCREEN_UPDATED_AT.category);
     expect(lastModifiedOf("/brands")).toBe(SCREEN_UPDATED_AT.brand);
     expect(lastModifiedOf("/categories/10")).toBe(SCREEN_UPDATED_AT.category);
