@@ -1,11 +1,10 @@
 name: PR Automation
 
-# 포크 PR 은 pull_request 에서 토큰이 읽기 전용이라 레이블을 붙이지 못한다.
-# pull_request_target 은 쓰기 권한을 주는 대신, PR 코드를 실행하면 그 권한이
-# 그대로 넘어간다. 이 워크플로는 코드를 내려받지 않고 API 만 쓰므로 안전하다.
-# actions/checkout 이나 빌드 스텝을 추가하면 그 전제가 깨진다.
+# PR 은 팀 저장소 브랜치에서만 연다(CONTRIBUTING.md). 같은 저장소 PR 은 pull_request 로도
+# 아래 permissions 의 쓰기 토큰을 받는다. 포크 PR 은 토큰이 읽기 전용이라 레이블이 붙지 않는다.
+# pull_request_target 은 GitHub 가 공개 저장소에서 기본으로 막아 시작하지 못한다.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -16,7 +15,6 @@ jobs:
   label:
     name: 변경 경로 레이블
     if: github.event.action != 'edited'
-    # pull_request_target 의 github.ref 는 베이스 브랜치라 모든 PR 이 한 그룹이 된다.
     # 잡마다 그룹을 나눠 제목 수정이 진행 중인 경로 레이블을 취소하지 않게 한다.
     concurrency:
       group: ${{ github.workflow }}-path-${{ github.event.pull_request.number }}
