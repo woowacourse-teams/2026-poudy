@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: "제품 검색",
   description: "제품명이나 브랜드로 화장품과 전성분 정보를 찾아보세요.",
   alternates: { canonical: "/search/products" },
+  robots: { index: false, follow: true },
 };
 
 /** 순위를 받지 못해도 검색은 된다. 그 자리만 비운다. */

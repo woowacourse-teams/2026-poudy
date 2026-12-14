@@ -2,7 +2,7 @@ import type { ProductResponse, SitemapEntryResponse } from "@poudy/api/api.zod";
 import type { MetadataRoute } from "next";
 
 import { fetchBrands, fetchCategories, fetchIngredients, fetchSitemap, fetchSitemapProducts } from "@/lib/api/products";
-import { DEFAULT_SIZE, FIRST_PAGE } from "@/lib/domain/filter";
+import { FIRST_PAGE } from "@/lib/domain/filter";
 import { absoluteUrl } from "@/lib/seo/site";
 
 export const SITEMAP_PATHS = {
@@ -30,7 +30,6 @@ const MAX_INGREDIENT_PAGES = SITEMAP_URL_LIMIT / INGREDIENT_PAGE_SIZE;
 export const SCREEN_UPDATED_AT = {
   home: "2026-11-20",
   about: "2026-11-20",
-  search: "2026-11-12",
   category: "2026-11-08",
   brand: "2026-10-29",
   curation: "2026-11-08",
@@ -47,7 +46,6 @@ type Page = { readonly screen: Screen; readonly changeFrequency: ChangeFrequency
 const PAGES = {
   home: { screen: "home", changeFrequency: "weekly", priority: 1 },
   about: { screen: "about", changeFrequency: "monthly", priority: 0.5 },
-  search: { screen: "search", changeFrequency: "weekly", priority: 0.9 },
   categories: { screen: "category", changeFrequency: "weekly", priority: 0.8 },
   category: { screen: "category", changeFrequency: "weekly", priority: 0.7 },
   brands: { screen: "brand", changeFrequency: "weekly", priority: 0.8 },
@@ -88,22 +86,6 @@ const latestOf = (updates: readonly SitemapEntryResponse[]): string | undefined 
 const productEntry = ({ id, updatedAt }: Pick<ProductResponse, "id" | "updatedAt">): MetadataRoute.Sitemap[number] =>
   entry(`/products/${id}`, PAGES.product, updatedAt);
 
-/** 목록 화면과 같은 기본 크기로, 실제 제품이 있는 뒤쪽 장만 알린다. */
-const directoryEntries = (
-  path: string,
-  productCount: number,
-  metadata: { readonly page: Page; readonly updatedAt: string | undefined },
-): MetadataRoute.Sitemap => {
-  const { page, updatedAt } = metadata;
-  const lastPage = Math.ceil(productCount / DEFAULT_SIZE);
-  if (lastPage > SITEMAP_URL_LIMIT) throw new Error("목록 페이지가 사이트맵 URL 제한을 초과했습니다.");
-  const entries = [entry(path, page, updatedAt)];
-  for (let number = FIRST_PAGE + 1; number <= lastPage; number += 1) {
-    entries.push(entry(`${path}?page=${number}`, page, updatedAt));
-  }
-  return entries;
-};
-
 export const pageEntries = async (): Promise<MetadataRoute.Sitemap> => {
   const [categories, brands, sitemap] = await Promise.all([fetchCategories(), fetchBrands(), fetchSitemap()]);
   const categoryUpdates = updatedAtById(sitemap.categories);
@@ -112,8 +94,7 @@ export const pageEntries = async (): Promise<MetadataRoute.Sitemap> => {
   const entries: MetadataRoute.Sitemap = [
     entry("/", PAGES.home),
     entry("/about", PAGES.about),
-    entry("/search/products", PAGES.search),
-    entry("/search/ingredients", PAGES.search),
+    // 검색 화면은 검색어가 없으면 빈 입력창뿐이라 noindex 로 두고 알리지 않는다.
     entry("/categories", PAGES.categories, latestOf(sitemap.categories)),
     // 저장함은 기기마다 담긴 것이 달라 크롤러에게는 늘 빈 화면이다. 색인을 바라지 않으니 알리지 않는다.
     entry("/brands", PAGES.brands, latestOf(sitemap.brands)),
@@ -122,15 +103,9 @@ export const pageEntries = async (): Promise<MetadataRoute.Sitemap> => {
   entries.push(
     ...categories.items
       .flatMap((category) => [category, ...category.children])
-      .flatMap(({ id, productCount }) =>
-        directoryEntries(`/categories/${id}`, productCount, {
-          page: PAGES.category,
-          updatedAt: categoryUpdates.get(id),
-        }),
-      ),
-    ...brands.items.flatMap(({ id, productCount }) =>
-      directoryEntries(`/brands/${id}`, productCount, { page: PAGES.brand, updatedAt: brandUpdates.get(id) }),
-    ),
+      .map(({ id }) => entry(`/categories/${id}`, PAGES.category, categoryUpdates.get(id))),
+    // 목록의 뒤쪽 장(?page=)은 첫 장에서 이어지므로 알리지 않는다.
+    ...brands.items.map(({ id }) => entry(`/brands/${id}`, PAGES.brand, brandUpdates.get(id))),
     ...sitemap.curations.map(({ id }) => entry(`/curations/${id}`, PAGES.curation, curationUpdates.get(id))),
   );
 
