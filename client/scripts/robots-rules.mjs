@@ -9,8 +9,8 @@
  */
 
 /**
- * 열어야 하는 주소와 막아야 하는 주소. 성분 상세의 '포함 제품 모두 보기' 하나만 새로 열고,
- * 순서를 바꾸거나 조건·페이지·정렬·추적값을 더한 조합은 계속 막혀야 한다.
+ * 열어야 하는 주소와 막아야 하는 주소. 제품 목록(/products?…)은 조건과 상관없이 모두 막고,
+ * 검색 화면은 noindex 를 읽도록 열어 둔다.
  */
 export const CRAWL_CASES = {
   allowed: [
@@ -22,11 +22,14 @@ export const CRAWL_CASES = {
     "/ingredients/2",
     "/curations/1",
     "/_next/static/chunks/main.js",
-    "/products?includeIngredientIds=2",
+    "/search/products",
+    "/search/ingredients",
   ],
   blocked: [
     "/products",
     "/products?keyword=%ED%86%A0%EB%84%88",
+    "/products?includeIngredientIds=2",
+    "/products?excludeCodes=PARABEN",
     "/products?includeIngredientIds=2&includeIngredientIds=3",
     "/products?includeIngredientIds=2,3",
     "/products?includeIngredientIds=2%2C3",

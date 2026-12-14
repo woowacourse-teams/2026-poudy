@@ -50,19 +50,10 @@ describe("robots", () => {
     expect(robots()).toEqual({
       rules: {
         userAgent: "*",
-        allow: ["/", "/products/", "/products?excludeCodes=", "/products?includeIngredientIds="],
-        disallow: [
-          "/api/",
-          "/products",
-          "/share/",
-          "/products?includeIngredientIds=*&",
-          "/products?includeIngredientIds=*,",
-          "/products?includeIngredientIds=*%2C",
-          "/products?includeIngredientIds=*%2c",
-        ],
+        allow: ["/", "/products/"],
+        disallow: ["/api/", "/products", "/share/"],
       },
       sitemap: "https://poudy.site/sitemap.xml",
-      host: "https://poudy.site",
     });
   });
 
