@@ -1,0 +1,13 @@
+# 서비스 경보를 보내는 Discord 연락처. webhook 주소는 저장소에 두지 않는다.
+# 모니터링 호스트가 Parameter Store /poudy/monitoring/discord-production-webhook 값을
+# compose secret 파일로 넘기고, Grafana가 시작할 때 그 파일을 읽는다.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: Discord Production
+    receivers:
+      - uid: discord-production
+        type: discord
+        settings:
+          url: $__file{/run/secrets/discord_production_webhook}
+          use_discord_username: false
