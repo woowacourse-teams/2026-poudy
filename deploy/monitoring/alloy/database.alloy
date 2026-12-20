@@ -58,16 +58,11 @@ prometheus.exporter.postgres "database" {
     "stat_checkpointer",
     "stat_database",
     "stat_progress_vacuum",
-    "stat_statements",
     "wal",
   ]
 
-  stat_statements {
-    // pg_stat_statements is installed in staging only. Do not query prod here.
-    exclude_databases = ["poudy_prod", "postgres"]
-    include_query     = false
-    limit             = 20
-  }
+  // pg_stat_statements is installed in staging only. With the collector enabled the
+  // exporter still called the function on prod and logged an error on every scrape.
 
   autodiscovery {
     enabled            = true
