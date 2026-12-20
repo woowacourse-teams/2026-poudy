@@ -55,6 +55,21 @@ docker compose run --rm --no-deps --entrypoint python datahub \
   scripts/manage_hub_storage.py initialize --db /var/lib/poudy-datahub/poudy-data-hub.sqlite3
 ```
 
+## GitHub Actions 배포
+
+`.github/workflows/deploy.yml`이 `dev`는 스테이징, `main`은 운영으로 배포합니다. 저장소 변수 `POUDY_AWS_DEPLOY`가 `true`일 때만 동작합니다. 계정을 전환하기 전에는 기존 CodePipeline이 배포하므로 이 변수를 켜지 않습니다.
+
+순서는 CodePipeline과 같습니다.
+
+1. 백엔드 이미지를 ARM 러너에서 빌드해 ECR `poudy-backend`에 커밋 앞 8자리 태그로 올립니다. 같은 태그가 이미 있으면 빌드를 건너뜁니다.
+2. SSM Run Command로 백엔드 호스트에서 `deploy/compose/deploy.sh`를 실행합니다.
+3. 백엔드가 정상으로 뜬 뒤 프론트 이미지를 빌드합니다. Next.js prerender가 그 환경의 공개 API를 부르기 때문입니다. ECR 태그는 덮어쓸 수 없어서 프론트 태그에는 실행 번호를 붙입니다.
+4. 같은 방식으로 프론트 호스트에 배포합니다.
+
+`deploy.sh`는 호스트의 `.env`에서 이미지 태그만 바꾸고 `docker compose up --wait`로 healthcheck를 기다립니다. 정상으로 뜨지 않으면 직전 `.env`로 되돌려 다시 띄우고 실패로 끝나므로 다음 단계는 돌지 않습니다. 백엔드는 배포할 때마다 Parameter Store `/poudy/<환경>/backend/env`에서 `.env.backend`를 새로 받습니다. 호스트는 배포 전에 해당 커밋의 `deploy/compose`, `deploy/monitoring`을 `/opt/poudy/repo`에 받아 둡니다.
+
+AWS 접근은 액세스 키 없이 GitHub OIDC로 합니다. 새 계정의 `poudy-github-deploy-staging`과 `poudy-github-deploy-production` 역할은 각각 이 저장소의 `dev`, `main` 브랜치에서 실행된 워크플로만 맡을 수 있습니다. 권한은 해당 환경의 ECR 저장소에 이미지 올리기와, `Env`·`Role` 태그가 맞는 프론트·백엔드 호스트에 `AWS-RunShellScript` 실행으로 제한합니다. 호스트 이름은 `poudy-<환경>-<역할>`이고 `Env`, `Role` 태그가 있어야 대상으로 잡힙니다.
+
 ## 호스트 관측 연결
 
 모니터링 서버에서 별도 검증용 Cloudflare Tunnel을 연결할 때는 `.env.tunnel`에 `TUNNEL_TOKEN`을 넣고 실행합니다.

@@ -1,0 +1,154 @@
+name: Deploy
+
+# dev 는 스테이징, main 은 운영에 배포한다. 새 AWS 계정(#1342)의 Docker Compose 호스트가 대상이다.
+# 순서: 백엔드 이미지 → 백엔드 배포 → 프론트 이미지 → 프론트 배포.
+# 프론트 빌드는 Next.js prerender 중 그 환경의 공개 API 를 부르므로 새 백엔드가 뜬 뒤에 빌드한다.
+# 백엔드가 정상으로 뜨지 않으면 호스트에서 이전 태그로 되돌리고 프론트 단계는 돌지 않는다.
+# 프론트가 실패하면 프론트만 이전 태그로 돌아가고 백엔드는 새 버전으로 남는다.
+#
+# 전환 전에는 우형 계정의 CodePipeline 이 배포한다. 저장소 변수 POUDY_AWS_DEPLOY 가
+# 'true' 일 때만 이 워크플로가 배포한다. 전환하는 날 변수를 켜고 CodePipeline 을 멈춘다.
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# 같은 브랜치의 배포는 순서대로 하나씩 끝까지 돈다. 중간에 끊으면 호스트가 반쯤 바뀐 채 남는다.
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-2
+  AWS_ACCOUNT_ID: '372293372179'
+
+jobs:
+  target:
+    name: 배포 대상 결정
+    if: vars.POUDY_AWS_DEPLOY == 'true' && (github.ref_name == 'main' || github.ref_name == 'dev')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      environment: ${{ steps.target.outputs.environment }}
+      tag: ${{ steps.target.outputs.tag }}
+      frontend-tag: ${{ steps.target.outputs.frontend-tag }}
+      role: ${{ steps.target.outputs.role }}
+    steps:
+      - id: target
+        run: |
+          if [ "$GITHUB_REF_NAME" = main ]; then environment=production; else environment=staging; fi
+          {
+            echo "environment=$environment"
+            echo "tag=${GITHUB_SHA::8}"
+            # ECR 태그는 덮어쓸 수 없다. 프론트는 같은 커밋도 다시 빌드하므로 실행마다 태그를 나눈다.
+            echo "frontend-tag=${GITHUB_SHA::8}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            echo "role=arn:aws:iam::${AWS_ACCOUNT_ID}:role/poudy-github-deploy-$environment"
+          } >> "$GITHUB_OUTPUT"
+
+  backend-image:
+    name: 백엔드 이미지
+    needs: target
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      TAG: ${{ needs.target.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ needs.target.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 같은 커밋을 다시 돌리면 이미 올라간 이미지를 그대로 쓴다. dev 에서 올린 커밋이 main 으로 와도 같다.
+      - id: exists
+        run: |
+          if aws ecr describe-images --repository-name poudy-backend --image-ids "imageTag=$TAG" > /dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.exists.outputs.found != 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - if: steps.exists.outputs.found != 'true'
+        uses: gradle/actions/setup-gradle@v6
+
+      - if: steps.exists.outputs.found != 'true'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          (cd server && ./gradlew bootJar --build-cache)
+          jar=$(ls server/build/libs/*.jar | grep -v -- '-plain\.jar$')
+          POUDY_BACKEND_JAR="$jar" deploy/compose/build-images.sh backend "$TAG"
+          docker tag "poudy-backend:$TAG" "$REGISTRY/poudy-backend:$TAG"
+          docker push "$REGISTRY/poudy-backend:$TAG"
+
+  backend-deploy:
+    name: 백엔드 배포
+    needs: [target, backend-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ needs.target.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: .github/scripts/deploy-host.sh backend "${{ needs.target.outputs.environment }}" "${{ needs.target.outputs.tag }}"
+
+  frontend-image:
+    name: 프론트 이미지
+    needs: [target, backend-deploy]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      TAG: ${{ needs.target.outputs.frontend-tag }}
+      ENVIRONMENT: ${{ needs.target.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ needs.target.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 프론트는 prerender 결과가 그때의 API 응답에 따라 달라지므로 같은 커밋이라도 다시 빌드한다.
+      - env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          NEXT_PUBLIC_POSTHOG_KEY: ${{ secrets.NEXT_PUBLIC_POSTHOG_KEY }}
+        run: |
+          deploy/compose/build-images.sh frontend "$TAG" "$ENVIRONMENT"
+          for target in frontend nginx; do
+            docker tag "poudy-$target-$ENVIRONMENT:$TAG" "$REGISTRY/poudy-$target-$ENVIRONMENT:$TAG"
+            docker push "$REGISTRY/poudy-$target-$ENVIRONMENT:$TAG"
+          done
+
+  frontend-deploy:
+    name: 프론트 배포
+    needs: [target, frontend-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ needs.target.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: .github/scripts/deploy-host.sh frontend "${{ needs.target.outputs.environment }}" "${{ needs.target.outputs.frontend-tag }}"
