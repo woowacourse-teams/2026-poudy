@@ -253,6 +253,21 @@ curl --fail --silent --show-error \
 | `NOTIFY_TOKEN` 미등록              | 500  |
 | 대상 채널의 Discord Webhook 미등록 | 500  |
 
+### 배포 결과 (`deploy-result`)
+
+`.github/workflows/deploy.yml`의 마지막 잡이 단계별 결과(`needs.<job>.result`)를 보냅니다.
+채널은 `staging` 또는 `production`만 받습니다. 받는 값은 네 단계(백엔드 이미지, 백엔드 배포,
+프론트 이미지, 프론트 배포)의 결과, 커밋, 백엔드·프론트 태그, 실행 기록 주소입니다.
+
+- 모두 성공하면 `✅ [운영] 배포 완료`처럼 알립니다.
+- 실패하면 제목에 멈춘 단계를 넣고(`❌ [스테이징] 배포 실패 · 백엔드 배포`), 서버에 무엇이 떠
+  있는지 붙입니다. 호스트의 `deploy/compose/deploy.sh`는 새 컨테이너가 정상이 되지 않으면 그
+  역할만 이전 태그로 되돌리므로, 백엔드 배포 실패면 백엔드는 이전 버전이고 프론트는 배포하지 않은
+  상태, 프론트 배포 실패면 백엔드는 새 버전이고 프론트는 이전 버전입니다.
+- 이 워크플로의 일반 `workflow_run` 알림은 보내지 않습니다(`routing.ts`의 `deployWorkflowPath`).
+  같은 배포가 두 번 뜨지 않고, 배포가 꺼져 있을 때(`POUDY_AWS_DEPLOY`가 `true`가 아님) 매 머지마다
+  `건너뜀`이 쌓이지 않게 하려는 것입니다.
+
 ## GitHub Webhook 설정
 
 GitHub 저장소의 `Settings > Webhooks > Add webhook`에서 아래와 같이 등록합니다.
@@ -295,7 +310,8 @@ GitHub 저장소의 `Settings > Webhooks > Add webhook`에서 아래와 같이 �
 deployment 채널에는 **`dev`나 `main`에 머지된 뒤 도는 워크플로**만 남습니다.
 기준은 아래와 같습니다.
 
-- `workflow_run`: `head_branch`를 기준으로 삼습니다. 알림 제목에는 워크플로 이름과 결과가
+- `workflow_run`: `head_branch`를 기준으로 삼습니다. Deploy 워크플로(`deploy.yml`)는 직접 보내는
+  `deploy-result` 알림으로 대신하므로 여기서 제외합니다. 알림 제목에는 워크플로 이름과 결과가
   들어가고, 본문에는 무엇이 이 실행을 유발했는지를 담습니다. 머지 커밋이면 커밋 메시지에서
   PR 제목과 번호를 꺼내 링크를 붙이고, 직접 푸시한 커밋이면 그 커밋 제목을 씁니다.
 - `deployment_status`: `deployment.environment`를, 비어 있으면 `deployment.ref`를 기준으로 삼습니다.

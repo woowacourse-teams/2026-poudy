@@ -143,6 +143,8 @@ export const workflowRunPayloadSchema = z.object({
     event: z.string(),
     conclusion: z.string().nullable(),
     name: z.string(),
+    // 워크플로 파일 경로. 이름은 바뀔 수 있어 Deploy 처럼 따로 다룰 워크플로는 경로로 가린다.
+    path: z.string().optional(),
     display_title: z.string().optional(),
     // 머지 커밋의 display_title 은 git 이 만든 "Merge pull request ..." 라 정보가 없다.
     // 커밋 메시지에서 PR 번호와 실제 제목을 꺼내 쓴다.
