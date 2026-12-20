@@ -23,6 +23,17 @@ describe("제품 그림", () => {
     expect(image()).toHaveAttribute("src", S3_PRODUCT);
   });
 
+  it("계정 이전 뒤 버킷의 제품 그림도 칸별 사본을 srcset 으로 낸다", () => {
+    const moved = S3_PRODUCT.replace("techcourse-project-2026", "poudy-storage");
+    render(<ProductImage src={moved} alt="" size={64} />);
+
+    expect(image().getAttribute("srcset")).toBe(
+      [128, 192, 288, 384, 576, 768]
+        .map((width) => `${moved.replace(/\.webp$/, `_${width}.webp`)} ${width}w`)
+        .join(", "),
+    );
+  });
+
   it("S3 제품 그림이 아니면 사본 없이 주소를 그대로 쓴다", () => {
     render(<ProductImage src="/images/products/placeholder.png" alt="" size={64} />);
 
