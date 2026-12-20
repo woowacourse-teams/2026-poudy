@@ -42,7 +42,7 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-- **DB와 백엔드**. PostgreSQL 18의 데이터는 `pgdata`, 백엔드 로그인 세션은 `sessions` 볼륨에 저장합니다. 새 PostgreSQL은 빈 DB와 초기 관리자만 준비합니다. 서비스 계정·권한과 운영 데이터는 복원 단계에서 준비합니다. 기본 DB 연결은 사설망 TCP를 사용합니다. JDBC에 `sslmode=require`를 쓸 환경에서는 PostgreSQL에 TLS 인증서와 설정도 적용합니다. Actuator는 백엔드에서만 `http://127.0.0.1:8081/actuator/health`로 접근할 수 있습니다.
+- **DB와 백엔드**. PostgreSQL 18의 데이터는 `pgdata`, 백엔드 로그인 세션은 `sessions` 볼륨에 저장합니다. 새 PostgreSQL은 빈 DB와 초기 관리자만 준비합니다. 서비스 계정·권한과 운영 데이터는 복원 단계에서 준비합니다. 공식 이미지는 JIT가 켜져 있어 제품 검색 함수가 백엔드의 쿼리 제한 시간을 넘으므로, Compose에서 `jit=off`로 시작합니다. 명령행 설정이라 `ALTER SYSTEM`으로 바꿔도 적용되지 않습니다. 기본 DB 연결은 사설망 TCP를 사용합니다. JDBC에 `sslmode=require`를 쓸 환경에서는 PostgreSQL에 TLS 인증서와 설정도 적용합니다. Actuator는 백엔드에서만 `http://127.0.0.1:8081/actuator/health`로 접근할 수 있습니다.
 - **프론트**. HTTP로 먼저 `/nginx-health`, `/categories`, `/api/categories`를 확인합니다. Next.js의 런타임 API는 기존과 같이 Nginx의 로컬 전용 포트 `8081`을 사용합니다. HTTPS를 켜려면 `letsencrypt` 볼륨에 기존 Nginx 템플릿이 사용하는 인증서와 키를 준비하고 `POUDY_NGINX_TLS=true`로 설정합니다. Certbot 서비스는 `certificate` 프로필로 필요할 때 실행할 수 있습니다. Storybook 도메인까지 인증서에 포함하면 HTTPS로 제공합니다. Data Hub를 연결할 호스트에서 Hub 인증서를 준비하고 `POUDY_DATAHUB_UPSTREAM`을 지정합니다.
 - **Data Hub**. 실제 SQLite와 관련 파일은 `hub-state` 볼륨에 넣을 자리를 마련했습니다. API는 SQLite 파일이 준비된 뒤 시작합니다. 빈 데이터로 기동만 검증하려면 아래 명령을 테스트 볼륨에서 한 번 실행합니다. 관리자 인증을 확인하려면 신뢰한 Nginx를 거쳐 로그인 화면과 `/api/auth/session`을 확인합니다.
 - **모니터링**. Grafana는 EC2의 `127.0.0.1:3000`에서 확인합니다. Prometheus, Loki, Tempo는 Compose 네트워크에서 요청을 받습니다. 이번 기본값은 신규 로컬 Loki 저장소입니다. 기존 S3 로그를 이어받을 때는 검증한 Loki 설정을 `POUDY_LOKI_CONFIG`로 지정합니다. 공개 경로 모니터링은 전환 이후 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`를 설정하고 `docker compose up -d`와 `docker compose restart prometheus`로 반영합니다.
