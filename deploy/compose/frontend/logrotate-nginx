@@ -1,0 +1,14 @@
+# Install as /etc/logrotate.d/poudy-nginx on the frontend host.
+# nginx in the container keeps writing to /var/log/nginx on the host; reopen moves it to the new files.
+/var/log/nginx/*.log {
+    daily
+    rotate 14
+    missingok
+    notifempty
+    compress
+    delaycompress
+    sharedscripts
+    postrotate
+        docker exec poudy-frontend-nginx-1 nginx -s reopen > /dev/null 2>&1 || true
+    endscript
+}

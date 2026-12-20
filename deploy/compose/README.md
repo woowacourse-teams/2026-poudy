@@ -72,4 +72,4 @@ Tunnel의 내부 목적지는 Grafana `http://grafana:3000`, 메트릭 `http://p
 docker compose -f compose.yaml -f ../monitoring/alloy.compose.yaml up -d alloy
 ```
 
-Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. 이전 EC2에서 관리하던 Grafana 알림 규칙, 백업 타이머와 CodeDeploy 수집기는 새 계정의 운영 설정을 연결할 때 확인합니다.
+Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 프론트 nginx와 PostgreSQL 로그는 이전 EC2처럼 호스트의 `/var/log/nginx`, `/var/log/postgresql`에 파일로 남겨 기존 Alloy 설정이 그대로 읽게 합니다. PostgreSQL은 요일별 파일(`postgresql-%a.log`)을 쓰고 일주일 뒤 같은 파일을 비워 다시 씁니다. nginx 로그는 프론트 호스트에 `frontend/logrotate-nginx`를 `/etc/logrotate.d/poudy-nginx`로 설치해 돌립니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. 이전 EC2에서 관리하던 Grafana 알림 규칙, 백업 타이머와 CodeDeploy 수집기는 새 계정의 운영 설정을 연결할 때 확인합니다.

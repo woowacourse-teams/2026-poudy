@@ -39,6 +39,8 @@ services:
     volumes:
       - letsencrypt:/etc/letsencrypt:ro
       - acme-webroot:/var/www/letsencrypt:ro
+      # access.log and error.log are written on the host for Alloy. logrotate-nginx rotates them.
+      - ${POUDY_NGINX_LOG_DIR:-/var/log/nginx}:/var/log/nginx
     ulimits:
       nofile:
         soft: 65536
