@@ -87,6 +87,6 @@ Tunnel의 내부 목적지는 Grafana `http://grafana:3000`, 메트릭 `http://p
 docker compose -f compose.yaml -f ../monitoring/alloy.compose.yaml up -d alloy
 ```
 
-Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. 이전 EC2에서 관리하던 백업 타이머와 CodeDeploy 수집기는 새 계정의 운영 설정을 연결할 때 확인합니다.
+Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 프론트 nginx와 PostgreSQL 로그는 이전 EC2처럼 호스트의 `/var/log/nginx`, `/var/log/postgresql`에 파일로 남겨 기존 Alloy 설정이 그대로 읽게 합니다. PostgreSQL은 요일별 파일(`postgresql-%a.log`)을 쓰고 일주일 뒤 같은 파일을 비워 다시 씁니다. nginx 로그는 프론트 호스트에 `frontend/logrotate-nginx`를 `/etc/logrotate.d/poudy-nginx`로 설치해 돌립니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. 이전 EC2에서 관리하던 백업 타이머와 CodeDeploy 수집기는 새 계정의 운영 설정을 연결할 때 확인합니다.
 
 Grafana 알림은 `deploy/monitoring/grafana/provisioning/alerting`에서 읽습니다. 이전 Grafana에서 화면으로 만든 서비스 경보는 `poudy-service-alerts.json`으로 옮겼습니다. 프론트 공개 경로, 백엔드 Actuator·프로세스·CPU·메모리·디스크·지표 끊김 경보입니다. systemd 단위 상태를 보던 `Poudy Backend Service Down`은 컨테이너에는 해당 단위가 없어 옮기지 않았습니다. 같은 상황은 `Backend Process Missing`과 `Backend Actuator Health Down`이 알립니다. 연락처 `Discord Production`은 `poudy-contact-points.yaml`이 만들고, 주소는 Parameter Store `/poudy/monitoring/discord-production-webhook`에서 받은 `.env.discord-webhook`으로 넘깁니다. 이 파일이 없으면 Grafana가 프로비저닝에 실패해 시작하지 않습니다. 프론트 경보는 공개 경로 프로브 결과를 쓰므로 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`가 아니면 실패로 판정합니다.
