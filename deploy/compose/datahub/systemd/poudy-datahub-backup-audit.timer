@@ -1,0 +1,11 @@
+[Unit]
+Description=Audit Poudy Data Hub backup capacity every six hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+RandomizedDelaySec=5min
+Unit=poudy-datahub-backup-audit.service
+
+[Install]
+WantedBy=timers.target

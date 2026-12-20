@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly Poudy Data Hub restore verification Sunday 03:45 KST
+
+[Timer]
+OnCalendar=Sun *-*-* 03:45:00 Asia/Seoul
+Persistent=true
+Unit=poudy-datahub-backup@weekly.service
+
+[Install]
+WantedBy=timers.target
