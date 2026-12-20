@@ -28,7 +28,7 @@ Data Hub는 비공개 저장소의 지정 커밋에서 FastAPI 코드, Vite UI, 
 | 백엔드 | `deploy/compose/backend` | `deploy/config/backend.env.example`을 이 디렉터리의 `.env.backend`로 복사하고 DB 접속 정보, `POUDY_DB_STATEMENT_TIMEOUT_MS`, OAuth, 이미지 버킷과 관련 설정을 넣습니다. 스테이징은 `prod,staging` 프로필을 씁니다. |
 | 프론트 | `deploy/compose/frontend` | 해당 환경의 Next.js와 Nginx 이미지, 백엔드 사설 IPv4 또는 사설 DNS와 포트를 지정합니다. |
 | Data Hub | `deploy/compose/datahub` | Data Hub의 사설 IPv4, Nginx가 연결할 때 쓰는 프론트 EC2의 사설 IPv4, 서비스 호스트 이름을 지정합니다. `.env.admin`에 `POUDY_DATA_HUB_ADMIN_PASSWORD_HASH`를 비롯한 관리자 설정을 넣고, 서비스 DB 연결과 적용 옵션은 `.env.service-db`에 둡니다. |
-| 모니터링 | `deploy/compose/monitoring` | Grafana 관리자 비밀번호 파일을 준비합니다. 컨테이너 사용자 UID 472가 파일을 읽을 수 있도록 호스트에서 소유자와 권한을 설정합니다. |
+| 모니터링 | `deploy/compose/monitoring` | Grafana 관리자 비밀번호 파일과 Discord webhook 주소 파일(`.env.discord-webhook`)을 준비합니다. 컨테이너 사용자 UID 472가 두 파일을 읽을 수 있도록 호스트에서 소유자와 권한을 설정합니다. |
 
 PostgreSQL과 Grafana 비밀번호 파일에는 값만 한 줄로 적습니다. 백엔드와 Data Hub의 서비스 환경 파일은 값의 `$`를 그대로 전달하므로 해시에 따옴표를 덧붙이지 않습니다. AWS API를 부르는 서비스에는 새 계정에서 필요한 권한만 가진 EC2 역할을 붙입니다. 백엔드와 Data Hub는 호스트 네트워크로 EC2 메타데이터에 접근할 수 있습니다.
 
@@ -72,4 +72,6 @@ Tunnel의 내부 목적지는 Grafana `http://grafana:3000`, 메트릭 `http://p
 docker compose -f compose.yaml -f ../monitoring/alloy.compose.yaml up -d alloy
 ```
 
-Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. 이전 EC2에서 관리하던 Grafana 알림 규칙, 백업 타이머와 CodeDeploy 수집기는 새 계정의 운영 설정을 연결할 때 확인합니다.
+Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. 이전 EC2에서 관리하던 백업 타이머와 CodeDeploy 수집기는 새 계정의 운영 설정을 연결할 때 확인합니다.
+
+Grafana 알림은 `deploy/monitoring/grafana/provisioning/alerting`에서 읽습니다. 이전 Grafana에서 화면으로 만든 서비스 경보는 `poudy-service-alerts.json`으로 옮겼습니다. 프론트 공개 경로, 백엔드 Actuator·프로세스·CPU·메모리·디스크·지표 끊김 경보입니다. systemd 단위 상태를 보던 `Poudy Backend Service Down`은 컨테이너에는 해당 단위가 없어 옮기지 않았습니다. 같은 상황은 `Backend Process Missing`과 `Backend Actuator Health Down`이 알립니다. 연락처 `Discord Production`은 `poudy-contact-points.yaml`이 만들고, 주소는 Parameter Store `/poudy/monitoring/discord-production-webhook`에서 받은 `.env.discord-webhook`으로 넘깁니다. 이 파일이 없으면 Grafana가 프로비저닝에 실패해 시작하지 않습니다. 프론트 경보는 공개 경로 프로브 결과를 쓰므로 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`가 아니면 실패로 판정합니다.
