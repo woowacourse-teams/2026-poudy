@@ -37,7 +37,7 @@ describe("channelAvatarUrl", () => {
     const urls = [
       "https://yt3.googleusercontent.com/Ho8se60q",
       "https://example.com/avatar=s800.jpg",
-      "https://techcourse-project-2026.s3.ap-northeast-2.amazonaws.com/poudy/images/a.webp",
+      "https://poudy-storage.s3.ap-northeast-2.amazonaws.com/poudy/images/a.webp",
     ];
     for (const url of urls) expect(channelAvatarUrl(url)).toBe(url);
   });

@@ -3,11 +3,7 @@
 
 prometheus.remote_write "central" {
   endpoint {
-    url = "https://metrics-write.poudy.site/api/v1/write"
-    headers = {
-      "CF-Access-Client-Id"     = sys.env("CF_ACCESS_CLIENT_ID"),
-      "CF-Access-Client-Secret" = sys.env("CF_ACCESS_CLIENT_SECRET"),
-    }
+    url = sys.env("POUDY_METRICS_WRITE_URL")
   }
 }
 
@@ -89,11 +85,7 @@ prometheus.scrape "postgres" {
 // turned off in PostgreSQL (log_parameter_max_length = 0) and dropped again here.
 loki.write "central" {
   endpoint {
-    url = "https://logs-write.poudy.site/loki/api/v1/push"
-    headers = {
-      "CF-Access-Client-Id"     = sys.env("CF_ACCESS_CLIENT_ID"),
-      "CF-Access-Client-Secret" = sys.env("CF_ACCESS_CLIENT_SECRET"),
-    }
+    url = sys.env("POUDY_LOGS_WRITE_URL")
   }
 }
 

@@ -1,114 +1,50 @@
 # MVP 인프라 로그·모니터링
 
-## 현재 적용 상태
+## 현재 구성
 
-2026-09-25 기준 production 모니터링 구성이 실제 AWS 환경에 적용되어 있습니다.
-이 문서의 아래 적용 절차는 재구성·검증·장애 대응을 위한 운영 기준으로 사용합니다.
+2026-12-21에 새 AWS 계정(`372293372179`)으로 옮겼습니다(#1342). 모니터링 서버와 수집 대상은 모두
+같은 VPC의 EC2이고, 각 호스트는 역할별 Docker Compose로 실행합니다. 실행 절차는
+[EC2용 Docker Compose 배포](../compose/README.md)에 있습니다.
 
-### 운영 대상
-
-- 리전: `ap-northeast-2`
-- 프론트엔드 EC2: `i-0b3254c52503db10f`
-  - Elastic IP: `54.116.229.77`
-  - Private IP: `10.0.0.57`
-- 백엔드 EC2: `i-0192ed4a2f51748fe`
-  - 현재 Public IP: `43.202.164.103` (Elastic IP 아님)
-  - Private IP: `10.0.3.84`
-- EC2 IAM role: `ec2-project`
-- Security Group: `project-public`
-
-백엔드 `:8080`은 운영 프론트 EC2의 Private IP에서만 접근할 수 있도록 호스트
-방화벽을 적용합니다. 외부 모니터링은 운영 도메인으로, 프론트 Nginx는 백엔드
-Private IP로 접근합니다.
-
-### 적용 완료 항목
-
-- 프론트·백엔드 EC2에 CloudWatch Agent 설치 및 설정 완료
-- Agent 상태: `running`, Config status: `configured`
-- 지표 namespace: `Poudy/Infra`, 수집 주기: 60초
-- 수집 지표: 메모리, 루트 디스크, 프로세스 생존 지표
-- 프론트 로그: Nginx access/error, CodeDeploy Agent/deployment, Certbot
-- 백엔드 로그: CodeDeploy Agent/deployment
-- 백엔드 `poudy-backend.service` journal: Alloy가 Loki로 전송하며 검색어 이벤트와
-  예외·스택 프레임은 전송 전에 제외
-- Loki 수집 경로: 백엔드 Alloy → Cloudflare Tunnel/Access `logs-write.poudy.site` → Loki
-- Loki 수집 검증: Grafana Explore에서 백엔드 로그 8건 조회 확인
-- Loki: S3 object storage와 Compactor retention 활성화, 보존 기간 168h(7일)
-- Loki Compactor의 expiration 검사가 약 15분 간격으로 실행되는 로그 확인
-- 수집 시작 후 7일이 지나지 않아 S3 객체의 실제 만료 삭제는 아직 확인 전; 로컬 인덱스 작업공간 사용량도 관찰 필요
-- 프론트엔드 `poudy-frontend.service` journal은 중앙 수집하지 않음
-- 로컬 journald 보존: 14일·200MB 상한
-- CloudWatch Logs 보존: 14일
-- Dashboard: `DASHBOARD-poudy-prod`
-- SNS Topic: `poudy-infra-alerts`
-  - ARN: `arn:aws:sns:ap-northeast-2:843255971531:poudy-infra-alerts`
-- self-hosted Blackbox Exporter 공개 경로 Probe:
-- Production: `https://poudy.site/categories`, `https://poudy.site/api/categories`
-- Staging: `https://staging.poudy.site/categories`, `https://staging.poudy.site/api/categories`
-- Grafana `Poudy Frontend Availability` 대시보드와 Production·Staging 헬스 알림 규칙 적용 완료
-
-### 현재 CloudWatch Alarm
-
-정상 동작까지 확인한 알람은 다음과 같습니다.
-
-- 프론트엔드 메모리: `mem_used_percent > 85%`
-- 백엔드 메모리: `mem_used_percent > 85%`
-- 프론트엔드 디스크: `used_percent > 80%`
-- 백엔드 디스크: `used_percent > 80%`
-- 프론트엔드 EC2 Status Check: `StatusCheckFailed > 0`
-- 백엔드 EC2 Status Check: `StatusCheckFailed > 0`
-
-CPU·프로세스 알람은 현재 Grafana 공개 경로 모니터링과의 중복을 고려해 구성하지
-않았습니다. CodeDeploy 배포 실패 이벤트의 SNS 연결과 Nginx 5xx metric filter도
-현재 범위에서는 구성하지 않았습니다.
+- 모니터링 서버: Prometheus, Loki, Tempo, Grafana, Blackbox Exporter, node-exporter, cloudflared를
+  `deploy/compose/monitoring`으로 실행합니다.
+- 수집: 프론트·백엔드·DB 호스트마다 Alloy 컨테이너가 지표, 로그, 트레이스를 VPC 사설망으로 모니터링
+  서버에 보냅니다. 받는 주소는 각 호스트의 `.env.alloy`(`POUDY_METRICS_WRITE_URL` 등)에 둡니다.
+- 화면: `monitoring.poudy.site`는 Cloudflare Tunnel로 Grafana에 연결합니다. 모니터링 서버는 밖에서
+  들어오는 포트를 열지 않습니다.
+- 알림: Grafana 경보는 Discord 운영 채널로 보냅니다. 배포 결과는 GitHub Actions가 Discord Worker로
+  보냅니다.
+- 보존 기간: Prometheus 15일, Loki 7일(168h, 모니터링 서버 로컬 디스크), Tempo 24시간.
 
 ## 결정
 
-단일 프론트 EC2와 백엔드 EC2의 MVP에는 APM, 별도 로그 SaaS를 도입하지 않습니다. 다음의 작은
-구성을 사용합니다. OpenTelemetry 트레이스는 staging 백엔드에만 1단계로 둡니다(아래
-"트레이스(staging 1단계)").
+APM과 별도 로그 SaaS는 도입하지 않습니다.
 
-- 로컬 장애 분석: `journald`를 유지하고 14일·200MB 상한을 명시합니다.
-- 중앙 로그: CloudWatch Agent로 Nginx, CodeDeploy, Certbot 로그를 수집하고, Alloy가
-  백엔드 systemd journal을 필터링해 Loki로 전송합니다. 각 로그의 첫 줄만 보내고, 검색어
-  원문을 담는 검색 이벤트는 보내지 않습니다.
-- 자원 지표: CloudWatch Agent로 메모리, 루트 디스크, 핵심 프로세스 생존 여부만 60초
-  간격으로 수집합니다. CPU와 EC2 status check는 기본 CloudWatch 지표를 사용합니다.
-- 외부 경로: Monitoring EC2의 self-hosted Blackbox Exporter가 Production·Staging의 공개
-  프론트 페이지와 API를 1분마다 확인합니다. Prometheus가 결과를 저장하고 Grafana가 상태
-  대시보드와 헬스 장애 알림을 제공합니다.
-- 배포 실패: 현재는 CodeDeploy 콘솔에서 확인합니다. CodeDeploy state-change 이벤트의
-  SNS 연결은 팀 결정에 따라 구성하지 않습니다.
+- 로컬 장애 분석: 각 호스트의 journald를 유지합니다. 백엔드 컨테이너 로그는 journald의
+  `poudy-backend` 태그로 남습니다.
+- 중앙 로그: Alloy가 백엔드 journal과 Nginx, PostgreSQL 로그 파일을 필터링해 Loki로 보냅니다.
+  각 로그의 첫 줄만 보내고, 검색어 원문을 담는 검색 이벤트는 보내지 않습니다.
+- 자원 지표: Alloy의 unix·process exporter로 CPU, 메모리, 디스크, 프로세스 수를 60초 간격으로 수집합니다.
+- 외부 경로: Blackbox Exporter가 Production·Staging의 공개 프론트 페이지와 API를 1분마다 확인합니다.
 
-Next.js stdout/stderr journal은 로컬에만 둡니다. Spring Boot journal은 Alloy가
-`poudy-backend.service`만 읽어 Loki로 보내며, 수집 파이프라인에서 ISO 날짜로 시작하지 않는 줄(예외
-클래스·메시지, `Caused by:`, 스택 프레임, 여러 줄 메시지의 이어진 줄, 시작 배너)과 `searchType=` 키가 있는
-검색 이벤트(상품 검색, 공유 텍스트)를 제외합니다. 운영과 staging은 같은 규칙을 씁니다(#890). Loki 데이터는 S3에 저장하고
-Compactor retention은 168h(7일)로 설정되어 있습니다. 실제 만료 삭제와 Monitoring EC2의
-로컬 인덱스 작업공간 사용량을 운영 중 확인해야 합니다. PostHog는 사용자 행동 분석
+Spring Boot 로그는 수집 파이프라인에서 ISO 날짜로 시작하지 않는 줄(예외 클래스·메시지, `Caused by:`,
+스택 프레임, 여러 줄 메시지의 이어진 줄, 시작 배너)과 `searchType=` 키가 있는 검색 이벤트(상품 검색,
+공유 텍스트)를 제외합니다. 운영과 staging은 같은 규칙을 씁니다(#890). PostHog는 사용자 행동 분석
 범위이므로 이 구성에 포함하지 않습니다.
 
-## 현재 로그 위치와 보존
+## 로그 위치와 보존
 
-| 대상 | 위치 | 현재 보존 | MVP 처리 |
-| --- | --- | --- | --- |
-| Nginx access/error | `/var/log/nginx/access.log`, `/var/log/nginx/error.log` | CloudWatch Logs 14일 | CloudWatch Logs 14일; Alloy 필터링 후 Loki 7일(적용 전) |
-| Next.js systemd | `journalctl -u poudy-frontend.service` | journald 14일·200MB | 중앙 수집하지 않음 |
-| Spring Boot systemd | `journalctl -u poudy-backend.service` | journald 14일·200MB; Loki 7일(S3) | Alloy 필터링 후 Loki |
-| CodeDeploy | `/var/log/aws/codedeploy-agent/`, `/opt/codedeploy-agent/deployment-root/deployment-logs/` | Agent 기본 회전·정리 | CloudWatch Logs 14일 |
-| CodeBuild | `/aws/codebuild/project-2026` | CloudWatch Logs 14일 | CloudWatch Logs 14일 |
-| Certbot | `/var/log/letsencrypt/`, `journalctl -u certbot.timer` | CloudWatch Logs 14일 | CloudWatch Logs 14일 |
-| PostgreSQL | `/var/log/postgresql/postgresql-%a.log` | 7일 회전(적용 전) | Alloy 필터링 후 Loki |
-| 커널·systemd 단위·sshd | 각 호스트 journal | journald | Alloy 후 Loki(적용 전) |
+| 대상 | 위치 | 보존 |
+| --- | --- | --- |
+| Nginx access/error | 프론트 호스트 `/var/log/nginx/` | `frontend/logrotate-nginx` 회전, Loki 7일 |
+| Next.js | 프론트 호스트 `docker compose logs frontend` | 중앙 수집하지 않음 |
+| Spring Boot | 백엔드 호스트 `journalctl -t poudy-backend` | journald, Loki 7일 |
+| PostgreSQL | DB 호스트 `/var/log/postgresql/postgresql-%a.log` | 요일별 파일 7일, Loki 7일 |
+| 커널·systemd·sshd | 각 호스트 journal | journald, Loki 7일 |
+| 배포 | GitHub Actions 실행 기록 | GitHub 기본 보존 |
 
-CodeDeploy Agent 로그는 인스턴스에 남는 파일을 우선 사용하고, CodeDeploy 콘솔의
-배포 상태 이벤트를 장애 알림의 기준으로 삼습니다. CodeBuild는 이미 CloudWatch Logs를
-사용하므로 새 수집기를 붙이지 않습니다.
+## 저장소 파일
 
-## 저장소 템플릿
-
-- `cloudwatch-agent-frontend.json`: Nginx, CodeDeploy, Certbot + FE 자원 지표
-- `cloudwatch-agent-backend.json`: CodeDeploy + BE 자원 지표
 - `journald-poudy.conf`: 로컬 journal의 영속 저장·상한
 - `grafana/dashboards/poudy-backend-production.json`: 운영 메트릭·상태·로그·JVM 대시보드의 파일 프로비저닝용 클래식 JSON
 - `grafana/dashboards/poudy-backend-staging.json`: 스테이징 전용 메트릭·상태·로그 대시보드
@@ -120,12 +56,17 @@ CodeDeploy Agent 로그는 인스턴스에 남는 파일을 우선 사용하고,
 - `alloy/staging-frontend.alloy`: staging 프론트 EC2에 둘 같은 구성의 설정. `environment="staging"`, `service="poudy-frontend"`를 붙인다
 - `alloy/database.alloy`: 운영 DB EC2(`10.0.100.69`)의 호스트·PostgreSQL 지표. `environment="shared"`, `service="poudy-database"`. exporter는 `postgres` DB로 접속하고 `poudy_prod`만 수집한다
 - `alloy/staging-database.alloy`: staging DB EC2(`10.0.100.228`)의 같은 수집 설정. `environment="staging"`, `service="poudy-database"`. `grafana/dashboards/poudy-database.json`은 `DB host` 변수로 두 호스트를 고르고, `poudy-backend-staging.json`의 호스트 패널은 `service!~"poudy-frontend|poudy-database"`로 DB 호스트를 뺀다
-- `blackbox/blackbox.yml`, `prometheus/prometheus.yml`, `compose/compose.override.yaml`: 공개 페이지/API 가용성 프로브 구성. `compose.override.yaml`에는 staging 트레이스용 Tempo도 있다
-- `tempo/tempo.yaml`: Monitoring EC2의 단일 Tempo 설정(OTLP HTTP 수신, 로컬 저장, 보존 72h)
+- `blackbox/blackbox.yml`, `prometheus/prometheus.yml`: 공개 페이지/API 가용성 프로브 구성. `compose.override.yaml`에는 staging 트레이스용 Tempo도 있다
+- `tempo/tempo.yaml`: 모니터링 서버의 단일 Tempo 설정(OTLP HTTP 수신, 로컬 저장, 보존 24h)
 - `grafana/provisioning/datasources/datasources.yml`: Grafana 데이터 소스 프로비저닝 원본(Prometheus, Loki, Tempo). 2026-11-11 서버 파일을 옮겨 왔고 Loki → Tempo 파생 필드와 Tempo의 span → Loki 이동 설정을 더했다
 - `grafana/dashboards/poudy-frontend-availability.json`: Production·Staging 공개 페이지/API 상태 및 응답시간 대시보드
 - `grafana/dashboards/poudy-frontend-production-resources.json`: 운영 프론트 EC2 자원·프로세스 대시보드
 - `grafana/dashboards/poudy-frontend-staging-resources.json`: staging 프론트 EC2 자원·프로세스 대시보드
+
+## 이전 계정 적용 기록
+
+아래는 우형 계정 EC2에서 수집 구성을 만들고 바꾼 기록입니다. 서버 주소, systemd 경로, Cloudflare 수집
+주소는 지금 구성과 다릅니다. 수집 규칙(로그 필터, 라벨, 대시보드 쿼리)은 지금도 같은 파일을 씁니다.
 
 ### Frontend 공개 경로 모니터링
 
@@ -668,270 +609,7 @@ CloudWatch Agent JSON 템플릿에는 애플리케이션 journal 수집을 넣�
 백엔드 journal은 Alloy와 Loki 경로를 사용합니다. CloudWatch 로그 그룹은 무기한 보존으로
 남지 않도록 아래의 사전 생성 명령으로 14일 보존을 먼저 설정합니다.
 
-## 적용·재검증 순서
-
-아래 명령은 현재 구성을 처음 적용하거나 재검증할 때 사용합니다. 모든 AWS 명령은
-`ap-northeast-2`에서 실행합니다. 계정 ID와 production 인스턴스 ID는 현재 환경에
-맞춰 반영되어 있습니다.
-
-### 0. 백엔드 `:8080` 상태 확인
-
-현재 운영 백엔드의 호스트 방화벽을 확인합니다. 공유 보안 그룹은 변경하지 않습니다.
-
-보안 그룹을 바꾸기 전에 현재 연결과 SSH 세션을 보존합니다. 먼저 AWS에서 백엔드의
-보안 그룹과 `8080` 규칙을 확인합니다.
-
-```bash
-aws ec2 describe-instances \
-  --instance-ids i-0192ed4a2f51748fe \
-  --query 'Reservations[0].Instances[0].SecurityGroups[*].GroupId' \
-  --output text --region ap-northeast-2
-
-BACKEND_SG_ID="$(aws ec2 describe-instances \
-  --instance-ids i-0192ed4a2f51748fe \
-  --query 'Reservations[0].Instances[0].SecurityGroups[0].GroupId' \
-  --output text --region ap-northeast-2)"
-
-aws ec2 describe-security-groups \
-  --group-ids "$BACKEND_SG_ID" \
-  --query 'SecurityGroups[0].IpPermissions[?FromPort==`8080`]' \
-  --output json --region ap-northeast-2
-```
-
-백엔드에서 프로세스가 loopback이 아닌 주소에 열려 있는지와 OS 방화벽 상태를 확인합니다.
-
-```bash
-sudo ss -ltnp | grep ':8080'
-curl --fail --silent http://127.0.0.1:8080/actuator/health
-sudo firewall-cmd --state 2>/dev/null || true
-sudo firewall-cmd --list-all 2>/dev/null || true
-sudo nft list ruleset
-sudo systemctl status poudy-backend-firewall.service --no-pager
-sudo systemctl is-enabled poudy-backend-firewall.service
-```
-
-외부 네트워크에서 public IPv4 직접 접근이 차단됐는지 확인합니다.
-
-```bash
-curl -i --connect-timeout 5 http://43.202.164.103:8080/api/categories
-```
-
-다음 private 경로 명령은 운영 프론트 EC2의 SSM 세션에서 실행합니다. 공개 도메인
-명령은 외부 클라이언트에서 실행합니다.
-
-```bash
-curl --fail --silent --show-error http://10.0.3.84:8080/api/categories
-curl --fail --silent --show-error https://poudy.site/api/categories
-```
-
-### 운영 백엔드 8080 호스트 방화벽
-
-`deploy/firewall/production-backend.nft`가 규칙의 원본입니다. 운영 백엔드 EC2에서
-저장소 checkout을 같은 커밋으로 맞춘 뒤 설치 스크립트를 실행합니다. 이 스크립트는
-production instance ID를 IMDSv2로 확인하고, 방화벽 전용 테이블만 교체합니다.
-
-```bash
-sudo ./deploy/scripts/install-production-backend-firewall.sh
-```
-
-적용 뒤 저장소 설정과 `/etc`에 설치한 파일이 같은지 확인합니다.
-
-```bash
-sha256sum deploy/firewall/production-backend.nft /etc/poudy/backend-firewall.nft
-sha256sum deploy/systemd/poudy-backend-firewall.service /etc/systemd/system/poudy-backend-firewall.service
-sha256sum deploy/systemd/poudy-backend.service.d/10-firewall.conf /etc/systemd/system/poudy-backend.service.d/10-firewall.conf
-sudo nft list table inet poudy_backend
-sudo systemctl is-enabled poudy-backend-firewall.service
-sudo systemctl is-active poudy-backend-firewall.service poudy-backend.service
-```
-
-방화벽은 `10.0.0.57`에서 오는 IPv4 `TCP/8080`만 통과시키고 다른 IPv4 출발지 및
-모든 IPv6 `TCP/8080`을 차단합니다. `22/tcp`, 다른 포트, 아웃바운드, 공유 보안 그룹
-규칙은 건드리지 않습니다. systemd drop-in이 방화벽 서비스의 성공을 백엔드 시작
-조건으로 지정하며, 방화벽 서비스는 부팅 때 규칙을 다시 로드합니다. 운영 재부팅은
-검증만을 위해 수행하지 않습니다.
-
-긴급 롤백은 현재 SSM 세션을 유지한 채 방화벽 전용 서비스를 비활성화합니다. 이 조치는
-외부 `8080` 차단을 해제하므로 복구 확인 뒤에는 저장소 설정을 수정하고 재적용합니다.
-
-```bash
-sudo systemctl disable --now poudy-backend-firewall.service
-sudo rm -f /etc/systemd/system/poudy-backend.service.d/10-firewall.conf
-sudo systemctl daemon-reload
-sudo nft list table inet poudy_backend 2>/dev/null || true
-```
-
-```bash
-curl --fail --silent --show-error \
-  --resolve poudy.site:443:127.0.0.1 \
-  https://poudy.site/api/categories
-
-```
-
-### Staging 백엔드 8080 호스트 방화벽
-
-2026-10-12 staging BE(`i-00b689c66dc629d79`, `10.0.0.185`)에도 운영과 같은
-호스트 방화벽을 적용했습니다. 규칙 원본은 `deploy/firewall/staging-backend.nft`이며
-staging FE `10.0.0.51`에서 오는 IPv4 `TCP/8080`만 허용합니다. 나머지 IPv4와
-모든 IPv6의 `TCP/8080`은 차단합니다. Docker는 host network를 사용하므로 같은
-INPUT 규칙이 적용됩니다. SSH, 아웃바운드와 loopback 관리 포트 `8081`은 유지합니다.
-
-```bash
-sudo ./deploy/scripts/install-staging-backend-firewall.sh
-sudo nft list table inet poudy_backend
-sudo systemctl is-enabled poudy-backend-firewall.service
-sudo systemctl is-active poudy-backend-firewall.service poudy-backend.service
-curl --fail --silent http://127.0.0.1:8081/actuator/health
-```
-
-방화벽 서비스와 백엔드 시작 의존성 drop-in은 운영과 공유합니다. 설치 스크립트는
-staging BE 인스턴스 ID를 확인합니다. 외부 검증은 BE 공인 IP의 `:8080` 직접 요청이
-실패하고 `https://staging.poudy.site/api/categories`의 Cookie를 포함한 캐시 우회
-요청이 200인지 확인합니다. 긴급 롤백은 위 운영 절차와 같습니다.
-
-### 1. IAM과 로그 그룹
-
-현재 `ec2-project` role과 로그 그룹 적용이 완료되었습니다. 새 환경이나 권한 오류가
-확인될 때만 아래 최소 권한을 기준으로 검토합니다. `CloudWatchAgentServerPolicy`
-전체 권한을 그대로 추가하는 대신, 미리 로그 그룹과 보존 정책을 만든 뒤 아래 최소 권한만
-부여합니다.
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "WritePoudyInfraLogs",
-      "Effect": "Allow",
-      "Action": [
-        "logs:CreateLogStream",
-        "logs:DescribeLogStreams",
-        "logs:PutLogEvents"
-      ],
-      "Resource": [
-        "arn:aws:logs:ap-northeast-2:843255971531:log-group:/poudy/prod/infra/frontend/nginx:log-stream:*",
-        "arn:aws:logs:ap-northeast-2:843255971531:log-group:/poudy/prod/infra/frontend/codedeploy:log-stream:*",
-        "arn:aws:logs:ap-northeast-2:843255971531:log-group:/poudy/prod/infra/frontend/certbot:log-stream:*",
-        "arn:aws:logs:ap-northeast-2:843255971531:log-group:/poudy/prod/infra/backend/codedeploy:log-stream:*"
-      ]
-    },
-    {
-      "Sid": "PublishPoudyInfraMetrics",
-      "Effect": "Allow",
-      "Action": "cloudwatch:PutMetricData",
-      "Resource": "*",
-      "Condition": {
-        "StringEquals": {
-          "cloudwatch:namespace": "Poudy/Infra"
-        }
-      }
-    }
-  ]
-}
-```
-
-로그 그룹은 한 번만 만들고 14일 보존을 설정합니다.
-
-```bash
-for group in \
-  /poudy/prod/infra/frontend/nginx \
-  /poudy/prod/infra/frontend/codedeploy \
-  /poudy/prod/infra/frontend/certbot \
-  /poudy/prod/infra/backend/codedeploy; do
-  aws logs create-log-group --log-group-name "$group" --region ap-northeast-2 2>/dev/null || true
-  aws logs put-retention-policy --log-group-name "$group" --retention-in-days 14 --region ap-northeast-2
-done
-```
-
-기존 CodeBuild 그룹도 같은 기준으로 정리합니다.
-
-```bash
-aws logs put-retention-policy \
-  --log-group-name /aws/codebuild/project-2026 \
-  --retention-in-days 14 \
-  --region ap-northeast-2
-```
-
-### 2. 호스트 journal 보존
-
-프론트와 백엔드 EC2에서 각각 실행합니다.
-
-```bash
-sudo install -d -o root -g systemd-journal -m 2755 /var/log/journal
-sudo install -D -o root -g root -m 0644 \
-  /opt/poudy/repository/deploy/monitoring/journald-poudy.conf \
-  /etc/systemd/journald.conf.d/10-poudy.conf
-sudo systemctl restart systemd-journald
-sudo journalctl --vacuum-time=14d --vacuum-size=200M
-```
-
-확인:
-
-```bash
-journalctl --disk-usage
-journalctl -u nginx.service -u poudy-frontend.service --since '24 hours ago' --no-pager
-journalctl -u poudy-backend.service --since '24 hours ago' --no-pager
-journalctl -u certbot.timer --since '30 days ago' --no-pager
-```
-
-### 3. CloudWatch Agent 설치·시작
-
-Amazon Linux 2023에서는 공식 패키지를 사용합니다. 인스턴스 role에 위 권한을 먼저
-반영하고, 프론트 호스트에서 다음을 실행합니다.
-
-```bash
-sudo dnf install -y amazon-cloudwatch-agent
-sudo install -D -o root -g root -m 0644 \
-  /opt/poudy/repository/deploy/monitoring/cloudwatch-agent-frontend.json \
-  /opt/aws/amazon-cloudwatch-agent/etc/poudy-frontend.json
-sudo /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
-  -a fetch-config -m ec2 -s \
-  -c file:/opt/aws/amazon-cloudwatch-agent/etc/poudy-frontend.json
-sudo systemctl enable amazon-cloudwatch-agent
-sudo systemctl restart amazon-cloudwatch-agent
-```
-
-백엔드에서는 파일명만 `cloudwatch-agent-backend.json`과 `poudy-backend.json`으로
-바꿉니다. 수집기 상태와 설정 오류는 다음으로 확인합니다.
-
-```bash
-sudo /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a status -m ec2
-sudo journalctl -u amazon-cloudwatch-agent --since '30 minutes ago' --no-pager
-sudo tail -n 100 /opt/aws/amazon-cloudwatch-agent/logs/configuration-validation.log
-```
-
-### 4. 알람과 알림
-
-현재 SNS topic 생성, 이메일 구독 확인, CloudWatch Alarm의 In alarm 알림 테스트까지
-완료되었습니다. 구성을 재생성할 때만 다음 절차를 사용합니다.
-
-```bash
-aws sns create-topic --name poudy-infra-alerts --region ap-northeast-2
-aws sns subscribe \
-  --topic-arn arn:aws:sns:ap-northeast-2:843255971531:poudy-infra-alerts \
-  --protocol email \
-  --notification-endpoint <운영_알림_이메일> --region ap-northeast-2
-```
-
-이번에 추가한 Grafana 프론트 알림은 공개 페이지/API 헬스만 감시합니다. 기존 백엔드
-Actuator health 규칙과 CloudWatch 자원·EC2 상태 알람은 그대로 유지합니다. 스테이징 프론트
-자원 지표는 대시보드에 기록하되 별도 자원 알림을 만들지 않았습니다.
-
-| 신호 | 지표/방법 | 시작 임계치 |
-| --- | --- | --- |
-| Production 프론트/API | `min(probe_success{job="poudy_public_endpoints",environment="production"}) or vector(0)` | `< 1`, 2분 지속, 1분 평가 |
-| Staging 프론트/API | `min(probe_success{job="poudy_public_endpoints",environment="staging"}) or vector(0)` | `< 1`, 2분 지속, 1분 평가 |
-| Production 백엔드 | `/actuator/health` HTTP probe | 기존 `Backend Actuator Health Down` 규칙 |
-| Staging 백엔드 | `/actuator/health` HTTP probe | 기존 `Staging Backend Actuator Health Down` 규칙 |
-| 메모리 | `Poudy/Infra mem_used_percent` | 최대 `> 85%`, 1분 5회 |
-| 디스크 | `Poudy/Infra disk_used_percent` | 최대 `> 80%`, 1분 3회 |
-| Monitoring EC2 디스크 | Grafana `Monitoring EC2 Root Disk Usage High`(node-exporter, 파일 프로비저닝) | `> 80%`, 5분 지속, 지표 없음도 알림 |
-| EC2 장애 | `AWS/EC2 StatusCheckFailed` | 합계 `> 0`, 2회 |
-
-CPU·프로세스·Nginx 5xx·CodeDeploy 실패 알람은 현재 구성하지 않았습니다. Grafana가
-공개 경로의 서비스 상태를 담당하고, CodeDeploy 실패는 콘솔에서 확인합니다.
-
-### 공개 경로 Probe 운영 기준
+## 공개 경로 Probe 운영 기준
 
 외부 HTTPS 체크는 위의 Blackbox Exporter와 Prometheus 설정으로 관리합니다. 대상을
 추가하거나 변경할 때 `prometheus/prometheus.yml`의 `poudy_public_endpoints` job과
@@ -940,21 +618,6 @@ CPU·프로세스·Nginx 5xx·CodeDeploy 실패 알람은 현재 구성하지 �
 브라우저 렌더링이나 사용자별 응답을 확인하지 않으며, 내부 서비스 상태는 각 환경의
 Actuator health probe로 별도 감시합니다.
 
-Nginx 5xx metric filter는 현재 저장소의 query-string 없는 access log 형식에 맞춥니다.
-
-```bash
-aws logs put-metric-filter \
-  --log-group-name /poudy/prod/infra/frontend/nginx \
-  --filter-name PoudyNginx5xx \
-  --filter-pattern '[ip, timestamp, request, status_code=5*, bytes, request_time, upstream_status, user_agent]' \
-  --metric-transformations metricName=Nginx5xx,metricNamespace=Poudy/Infra,metricValue=1,defaultValue=0 \
-  --region ap-northeast-2
-```
-
-CodeDeploy 실패 SNS 알림은 현재 구성하지 않습니다. 필요해질 때 각 애플리케이션의
-CodeDeploy notification rule 또는 EventBridge state-change 이벤트를 기존 SNS topic에
-연결합니다.
-
 ## 보안 정책
 
 - Nginx access log는 method·path·status·latency·upstream status만 남기며 query string,
@@ -962,158 +625,22 @@ CodeDeploy notification rule 또는 EventBridge state-change 이벤트를 기존
 - Nginx error log는 `warn` 이상만 남깁니다. 운영 장애 분석에 필요한 경우에도 원문에
   토큰이 포함된 요청 URL을 넣지 않도록 애플리케이션에서 secret을 예외 메시지로 만들지
   않습니다.
-- Next.js journal은 중앙 수집하지 않습니다. Spring Boot journal은 Loki로 보내기 전에
+- Next.js 로그는 중앙 수집하지 않습니다. Spring Boot 로그는 Loki로 보내기 전에
   `PRODUCT_SEARCH` 이벤트 및 예외·스택 프레임을 필터링합니다. 이 필터는 Alloy 단계의
   보호 장치이며 애플리케이션 코드의 로그 정책 검토를 대체하지 않습니다.
 - staging 트레이스는 URL 쿼리, SQL 바인딩 값, 예외 메시지를 앱과 Alloy 두 단계에서 제거합니다
   ("트레이스(staging 1단계)").
-- CloudWatch Agent role에는 로그 생성·쓰기와 `Poudy/Infra` 지표 발행만 허용합니다.
-  로그 그룹 생성·보존 변경·알람 생성 권한은 운영자 또는 IaC 배포 역할에만 둡니다.
-- CodeDeploy wire log는 기본값을 유지합니다. AWS 문서대로 일시적인 장애 조사 외에는
-  활성화하지 않습니다. S3 전송 내용이 평문으로 남을 수 있습니다.
 
 ## 운영 확인 명령
 
 ```bash
+# 프론트 호스트
+cd /opt/poudy/repo/deploy/compose/frontend && sudo docker compose ps
 sudo tail -n 100 /var/log/nginx/error.log
-sudo tail -n 100 /var/log/aws/codedeploy-agent/codedeploy-agent.log
-sudo tail -n 100 /var/log/letsencrypt/letsencrypt.log
-sudo journalctl -u poudy-frontend.service -u nginx.service -n 100 --no-pager
-sudo journalctl -u poudy-backend.service -n 100 --no-pager
+# 백엔드 호스트
+cd /opt/poudy/repo/deploy/compose/backend && sudo docker compose ps
+sudo journalctl -t poudy-backend -n 100 --no-pager
+# 공통
 df -h /
 free -m
-systemctl is-active nginx poudy-frontend poudy-backend codedeploy-agent
 ```
-
-
-## AWS 배포 관측과 Discord 알림 (#977)
-
-구성 비교: [도입 전](../../docs/deploy/images/deployment-alerts-before.png) /
-[도입 후](../../docs/deploy/images/deployment-alerts-after.png). 파란색은 기존 구성,
-주황색은 추가한 수집·경보·중계 기능이다. 편집 원본은 같은 경로의 SVG다.
-
-### 알림 경로
-
-2026-10-29 Monitoring EC2 `i-0e58cd6958e0a4519` (`10.0.0.203`)에 적용했다.
-`i-0b29b5e3e4ac3d6b6`는 Data Hub이므로 모니터링 설치 대상으로 사용하지 않는다.
-
-| 경로 | 알림 범위 |
-|---|---|
-| CloudWatch → 수집기 → Prometheus → Grafana → Worker → Discord | 운영·스테이징 파이프라인 실패 집계와 환경별 BE·FE 빌드 실패 집계 |
-| CodeDeploy → 수집기 → Worker → Discord | 배포 ID별 상태 관측, 실패·오류 코드, 중단·성공, 장시간 진행 |
-| 수집기 heartbeat → Worker Cron → 운영 Discord | 수집 정상 상태를 20분 이상 확인하지 못한 경우와 연결 회복 |
-
-Grafana의 기존 연락처는 유지하고 `Poudy Deployment production`, `Poudy Deployment staging`
-두 webhook 연락처와 `Poudy Deployment Alert` 폴더를 추가했다. Worker가 보유한 기존
-Discord 채널로 전달하므로 Discord webhook 비밀 값을 서버나 저장소로 복사하지 않는다.
-
-### 조회와 경보 기준
-
-수집기는 **Monitoring 서버에서만** 기존 EC2 역할을 사용한다. 별도 IAM 권한이나
-장기 AWS 키 없이 AWS CLI를 순차 실행하며 정상 주기는 60초다. 한 주기가 오래 걸려도
-다음 주기를 겹쳐 실행하지 않는다. 서비스는 단일 CPU의 25%, 메모리 256MiB로 제한한다.
-이는 전체 호스트 CPU 25%라는 뜻이 아니다.
-
-| 항목 | 기준 |
-|---|---|
-| 파이프라인 실패 | `FailedPipelineExecutions`, 두 파이프라인 |
-| 빌드 실패 | `FailedBuilds`, 네 CodeBuild 프로젝트 |
-| 실패 집계 경보 | 새 실패 집계를 관측한 뒤 15분 동안 조건 활성, 60초 평가 |
-| 장시간 배포 | 생성 후 10분이 지났고 아직 완료되지 않은 배포, ID별 1회 |
-| 수집 이상 | 조회 실패 또는 주기 갱신 지연이 3분 지속 |
-| 전송 대기 | 대기열이 10분 이상 비어 있지 않은 경우 |
-| 외부 생존 확인 | AWS 조회와 로컬 Grafana·Prometheus health 정상 확인 후 5분마다 heartbeat, Worker가 5분마다 확인. 평가 주기만큼 추가 지연 가능 |
-
-장시간 기준은 최근 14일에서 그룹별 최대 25개 배포를 조회해 성공 표본의
-`max(10분, p95 × 2를 분 단위 올림)`으로 정한다. 적용 시 네 그룹 모두 10분이었다.
-조회 당시의 표본 요약은 서버의 `deployment/history-summary.json`에 보관한다.
-긴 QUEUED 대기도 경고할 수 있으며 배포 실패라고 단정하지 않는다.
-
-CloudWatch는 여섯 고정 지표를 `GetMetricData` 한 번에 조회한다. 30일 동안 60초마다
-동작하면 약 43,200회 호출, 259,200개 metric request다. 단가가 1,000개당 $0.01인
-경우 약 $2.59/월이며 실제 리전·요금·재시도에 따라 달라진다. 새 유료 경보나 EC2는
-생성하지 않는다. Worker heartbeat는 KV에 하루 약 144회 추가 기록하며 기존 PR 알림과
-요금 한도를 공유한다. 무료 한도 내라고 전체 사용량까지 보장하지 않는다.
-
-### 영속 상태와 누락 보완
-
-- CodeDeploy는 이전 조회 이후의 모든 페이지와 진행 중 ID를 확인한다. 초기 설치 때
-  완료된 과거 배포는 알리지 않고, 오래 진행 중인 배포는 별도로 발견한다.
-- 조회 위치와 알림 대기열을 같은 JSON에 원자적으로 저장한다. 재시작 뒤 이력을 다시
-  조회하며, 전송 성공 확인 전에 대기열에서 지우지 않는다.
-- 전송 실패는 60초부터 최대 1시간까지 backoff하며 429의 Retry-After도 반영한다.
-  재시도 대기는 이벤트별로 적용해 한 채널 오류가 다른 채널을 막지 않게 한다.
-  Worker는 배포 이벤트 ID를 7일 기억해 재전송 중복을 줄인다. 응답 유실과 KV 동시성에
-  따른 중복 가능성은 남는다.
-- CloudWatch는 최근 1시간을 겹쳐 확인해 늦은 표본과 같은 분의 집계 증가를 반영한다.
-  중단 뒤에는 최대 7일까지 재조회한다. 첫 설치 때는 과거 실패를 조용히 기준으로 삼는다.
-- 일반 API 200, Grafana 경보 해제, 개별 배포 성공을 전체 릴리스 성공으로 표현하지 않는다.
-
-CodeDeploy의 `creator=codeDeployRollback`과 `rollbackInfo.rollbackTriggeringDeploymentId`로
-원본이 명시된 경우 자체 복구 배포로 표시한다. 과거 스테이징의 원본 `d-AH9EQ5RLL`과
-복구 `d-ALXT3WKB9`의 연결을 확인했다. **CodePipeline 단계 롤백의 정확한 시작·결과는
-현재 조회 권한으로 판정하지 않는다.** 수동 재배포도 자동으로 롤백이라고 분류하지 않는다.
-
-머지 후 미실행과 전체 파이프라인 정체는 아직 자동 판정하지 않는다. 커밋별 기대 배포와
-권위 있는 완료 신호를 연결해야 하며, 현재의 단계·이력 조회 거부 상태에서 모든 최신
-커밋의 완료를 확인한다고 약속할 수 없다. 신규 머지 감시 기능을 추가한 것으로 기록하지 않는다.
-
-### 파일과 운영 명령
-
-| 저장소 원본 | 서버 경로 |
-|---|---|
-| `deployment/collector.py`, `deployment/configure.py` | `/usr/local/lib/poudy-deployment-monitor/` |
-| `deployment/config.json` | `/etc/poudy-deployment-monitor/config.json` |
-| `deployment/poudy-deployment-monitor.service` | `/etc/systemd/system/poudy-deployment-monitor.service` |
-| `prometheus/prometheus.yml`의 배포 job | `/opt/poudy-monitoring/config/prometheus/prometheus.yml`에 병합 |
-
-`configure.py apply`가 만드는 Grafana 경보 JSON은
-`/opt/poudy-monitoring/config/grafana/provisioning/alerting/poudy-deployment.json`이다.
-설정 변경 전 백업을 만들고 전용 UID 네 규칙만 관리한다. 기존 경보·알림 정책은 바꾸지 않는다.
-설치 코드는 root 소유, 읽기 전용 파일로 두고 디렉터리는 755로 둔다.
-`DynamicUser`가 기존 비공개 `/opt` 경로를 읽게 하려고 상위 디렉터리 권한을 넓히지 않는다.
-
-자격은 root 전용 `credentials.env`(600)의 `DEPLOY_NOTIFY_TOKEN`으로 주입한다.
-같은 값이 GitHub Secret과 Worker secret에 설정되어야 한다. 기존 SEO의 `NOTIFY_TOKEN`과
-분리한다. 토큰을 커밋하거나 명령 이력·로그에 남기지 않는다. `configure.py credential`의
-숨김 입력은 `stty -echo` 상태에서 사용하고 입력 후 반드시 `stty echo`로 복원한다.
-
-```bash
-sudo systemctl status poudy-deployment-monitor.service --no-pager
-sudo journalctl -u poudy-deployment-monitor.service -n 20 --no-pager
-sudo python3 /usr/local/lib/poudy-deployment-monitor/configure.py status
-sudo python3 /usr/local/lib/poudy-deployment-monitor/configure.py receipts
-```
-
-지표는 Docker bridge의 `172.18.0.1:9830/metrics`에만 바인딩한다. Prometheus 외부 공개
-포트를 추가하지 않는다. Compose 네트워크 gateway가 바뀌면 `config.json`과 scrape target을
-함께 변경한다. `configure.py apply` 후 promtool 설정 검사와 Prometheus HUP,
-`configure.py reload`로 반영한다. 이 서비스는 지표 응답과 주기 조회를 함께 제공하므로
-별도 timer 없이 systemd가 상시 관리하고 재부팅 후 자동 실행한다.
-
-문제가 있으면 새 서비스만 중지하고 추가한 scrape job과 네 경보를 제거·reload한다.
-Worker를 이전 배포로 되돌리면 배포 전용 경로가 사라지므로 수집기도 함께 중지한다.
-기존 GitHub·SEO·서비스 경보와 SNS 이메일 구독은 유지한다. 영속 상태 삭제는 중복 발송을
-일으킬 수 있어 일반 재시작 절차에 포함하지 않는다.
-
-합성 전달 검증은 `configure.py sample-create`로 TEST 규칙 두 개를 만든 후
-`receipts`에서 확인한다. 검증 뒤 `sample-remove`로 반드시 삭제한다.
-스테이징 동일 아티팩트 재배포 검증은 `redeploy-staging-frontend`가 제공하며,
-최신 시도가 마지막 성공과 일치하고 공개 health가 정상일 때만 실행한다.
-이 명령도 실제 스테이징 FE 서비스를 재시작하므로 운영 절차에 따라 실행한다.
-
-참조: [#977](https://github.com/woowacourse-teams/2026-poudy/issues/977),
-[CloudWatch 요금](https://aws.amazon.com/cloudwatch/pricing/),
-[KV 요금](https://developers.cloudflare.com/kv/platform/pricing/).
-
-
-배포 관측 회귀 검증은 `deploy/tests/deployment-monitor.test.py`(수집기 5건)와
-`infra/discord-worker/test/deployment.test.ts`(Worker 6건)에 있다. 각각 Deploy scripts CI와
-Discord Worker Deploy CI에서 실행한다. 기록된 응답으로 과거 기준 처리, 실패·중단,
-장시간 진행, 자체 롤백 연결, 재시작, 429 재시도, 채널 간 전송 독립성, 인증, 중복,
-heartbeat 중단·회복과 Grafana resolved 처리 범위를 확인한다.
-
-2026-10-29 스테이징 FE는 마지막 정상 revision을 그대로 재배포한 `d-9783CQJML`이
-Succeeded였고 수집기 기록에서도 성공 이벤트의 `sent=true`를 확인했다.
-60초 조회 사이 끝난 배포여서 진행 중 상태는 관측하지 못했지만 최종 결과는 수집했다.
-합성 Grafana 경보는 운영·스테이징 두 경로의 전달 오류가 없음을 확인하고 삭제했다.

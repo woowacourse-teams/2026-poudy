@@ -80,7 +80,7 @@ sudo systemctl enable --now poudy-datahub-backup-daily.timer poudy-datahub-backu
 
 ## GitHub Actions 배포
 
-`.github/workflows/deploy.yml`이 `dev`는 스테이징, `main`은 운영으로 배포합니다. 저장소 변수 `POUDY_AWS_DEPLOY`가 `true`일 때만 동작합니다. 계정을 전환하기 전에는 기존 CodePipeline이 배포하므로 이 변수를 켜지 않습니다.
+`.github/workflows/deploy.yml`이 `dev`는 스테이징, `main`은 운영으로 배포합니다.
 
 순서는 CodePipeline과 같습니다.
 
@@ -101,9 +101,9 @@ AWS 접근은 액세스 키 없이 GitHub OIDC로 합니다. 새 계정의 `poud
 docker compose --profile tunnel up -d
 ```
 
-Tunnel의 내부 목적지는 Grafana `http://grafana:3000`, 메트릭 `http://prometheus:9090`, 로그 `http://loki:3100`, 트레이스 `http://tempo:4318`입니다. 수집 경로는 기존처럼 Cloudflare Access 서비스 토큰으로 제한합니다.
+Tunnel은 `monitoring.poudy.site`를 Grafana `http://grafana:3000`에 연결합니다. 각 호스트의 Alloy는 이 터널을 쓰지 않고 VPC 사설망으로 Prometheus, Loki, Tempo에 바로 보냅니다.
 
-프론트·백엔드·DB 호스트에서 Alloy를 함께 띄우려면 역할 디렉터리의 `.env`에 `POUDY_ALLOY_CONFIG`로 기존 환경별 Alloy 설정 파일을 지정합니다. 예를 들어 운영 백엔드는 `../../monitoring/alloy/production-backend.alloy`를 씁니다. `.env.alloy`에는 새 수집 대상의 `POUDY_METRICS_WRITE_URL`과 설정에 해당하는 `POUDY_LOGS_WRITE_URL`, `POUDY_TRACES_WRITE_URL`, Cloudflare Access 토큰을 넣습니다. DB는 기존 모니터링 사용자 DSN인 `PG_EXPORTER_DSN`도 지정합니다.
+프론트·백엔드·DB 호스트에서 Alloy를 함께 띄우려면 역할 디렉터리의 `.env`에 `POUDY_ALLOY_CONFIG`로 기존 환경별 Alloy 설정 파일을 지정합니다. 예를 들어 운영 백엔드는 `../../monitoring/alloy/production-backend.alloy`를 씁니다. `.env.alloy`에는 새 수집 대상의 `POUDY_METRICS_WRITE_URL`과 설정에 해당하는 `POUDY_LOGS_WRITE_URL`, `POUDY_TRACES_WRITE_URL`을 넣습니다. DB는 기존 모니터링 사용자 DSN인 `PG_EXPORTER_DSN`도 지정합니다.
 
 ```sh
 # 프론트·백엔드·DB 각 역할 디렉터리에서

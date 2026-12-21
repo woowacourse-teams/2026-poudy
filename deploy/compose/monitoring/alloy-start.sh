@@ -2,19 +2,16 @@
 set -eu
 
 : "${POUDY_METRICS_WRITE_URL:?set POUDY_METRICS_WRITE_URL}"
-if grep -q 'logs-write[.]poudy[.]site' /etc/alloy/source.alloy; then
+if grep -q 'POUDY_LOGS_WRITE_URL' /etc/alloy/source.alloy; then
     : "${POUDY_LOGS_WRITE_URL:?set POUDY_LOGS_WRITE_URL}"
 fi
-if grep -q 'traces-write[.]poudy[.]site' /etc/alloy/source.alloy; then
+if grep -q 'POUDY_TRACES_WRITE_URL' /etc/alloy/source.alloy; then
     : "${POUDY_TRACES_WRITE_URL:?set POUDY_TRACES_WRITE_URL}"
 fi
 
-# Keep each host's relabeling, scrape targets and log filters. Select the new
-# receivers at runtime and read the backend container via its journald tag.
-sed -e 's@"https://metrics-write\.poudy\.site/api/v1/write"@sys.env("POUDY_METRICS_WRITE_URL")@g' \
-    -e 's@"https://logs-write\.poudy\.site/loki/api/v1/push"@sys.env("POUDY_LOGS_WRITE_URL")@g' \
-    -e 's@"https://traces-write\.poudy\.site"@sys.env("POUDY_TRACES_WRITE_URL")@g' \
-    -e 's@_SYSTEMD_UNIT=poudy-backend\.service@SYSLOG_IDENTIFIER=poudy-backend@g' \
+# Keep each host's relabeling, scrape targets and log filters. Read the backend
+# container via its journald tag and the host's metrics through /host/root.
+sed -e 's@_SYSTEMD_UNIT=poudy-backend\.service@SYSLOG_IDENTIFIER=poudy-backend@g' \
     /etc/alloy/source.alloy | awk '
         /^prometheus[.]exporter[.]unix / { print; print "  rootfs_path = \"/host/root\""; next }
         { print }

@@ -2,7 +2,9 @@
 
 이 문서는 DB 전환이 반영된 `origin/main` (`0d9ef767`, 2026-09-28)과
 `origin/dev` (`50495b90`, 2026-09-28)을 기준으로 요청 흐름, EC2 역할, DB 연결,
-CI/CD, 주기 작업을 한 곳에서 설명합니다. AWS CodePipeline, CodeBuild, CodeDeploy,
+CI/CD, 주기 작업을 한 곳에서 설명합니다. 2026-12-21에 새 AWS 계정으로 옮기면서(#1342)
+"빌드와 배포 흐름"은 새 구성으로 고쳤습니다. 나머지 절의 EC2 이름, systemd 서비스, 사설 IP는
+옮기기 전 기준이고, 지금은 각 호스트가 같은 역할을 Docker Compose 컨테이너로 실행합니다.
 보안 그룹, DNS, 비밀 값은 저장소 밖에서 관리하므로 실제 변경 전 콘솔과 각 호스트 상태를
 대조해야 합니다.
 
@@ -130,67 +132,39 @@ flowchart TB
     github[GitHub 저장소<br/>main / dev]
     prci[GitHub CI<br/>Client / Server / Mobile 검사]
 
-    subgraph stagingpipe[Staging 자동 배포]
-        devpush[dev push]
-        sp[CodePipeline<br/>poudy-staging-pipeline]
-        sb[CodeBuild<br/>poudy-staging-codebuild<br/>buildspec-staging-backend.yml]
-        sa[BuildArtifact<br/>Spring Boot JAR + CodeDeploy hooks]
-        scd[CodeDeploy<br/>poudy-backend-staging-dg]
-        sbe[Staging Backend EC2]
-        sfb[CodeBuild<br/>buildspec-staging-frontend.yml]
-        sfcd[CodeDeploy<br/>poudy-frontend-staging-dg]
-        sfe[Staging Frontend EC2]
-    end
-
-    subgraph prodpipe[Production 배포]
-        mainpush[main push]
-        pp[CodePipeline<br/>poudy-pipeline]
-        pb[CodeBuild<br/>poudy-codebuild<br/>buildspec-backend.yml]
-        ba[backend artifact]
-        bcd[CodeDeploy<br/>backend deployment group]
-        pfb[CodeBuild<br/>poudy-frontend-codebuild<br/>buildspec-frontend.yml]
-        fa[frontend artifact]
-        fcd[CodeDeploy<br/>frontend deployment group]
-        pbe[Production Backend EC2]
-        pfe[Production Frontend EC2]
+    subgraph deploy[GitHub Actions Deploy 워크플로]
+        target[배포 대상 결정<br/>dev → staging, main → production]
+        beimg[백엔드 이미지 빌드<br/>ECR poudy-backend]
+        bedeploy[백엔드 배포<br/>SSM Run Command → deploy.sh]
+        feimg[프론트 이미지 빌드<br/>ECR poudy-frontend·poudy-nginx]
+        fedeploy[프론트 배포<br/>SSM Run Command → deploy.sh]
+        notify[배포 결과 알림<br/>Discord Worker]
     end
 
     subgraph dbops[분리된 DB 운영]
-        dbchange[수동 DB 준비·스키마 변경<br/>DB 운영 절차]
-        db[(PostgreSQL EC2<br/>prod / staging DB)]
-        backup[DB systemd backup timer<br/>매일 05:00 KST]
-        backups3[(S3 pg_dump 보관<br/>30일 lifecycle)]
+        dbchange[수동 DB 준비·스키마 변경]
+        db[(DB 호스트<br/>PostgreSQL 컨테이너)]
+        backup[DB 백업 timer<br/>매일 05:00 KST]
+        backups3[(S3 pg_dump 보관)]
     end
 
     dev --> github --> prci
-    github --> devpush --> sp --> sb --> sa --> scd --> sbe
-    scd --> sfb --> sfcd --> sfe
-    github --> mainpush --> pp --> pb --> ba --> bcd --> pbe
-    bcd --> pfb --> fa --> fcd --> pfe
+    github --> target --> beimg --> bedeploy --> feimg --> fedeploy --> notify
     dbchange --> db
-    pbe --> db
-    sbe --> db
+    bedeploy -.-> db
     db --> backup --> backups3
 ```
 
-- 저장소의 GitHub Actions는 PR 검사와 PR preview, 별도 서비스 배포를 담당합니다. PR
-  preview는 Vercel에 올리고 `pr-<PR 번호>.preview.poudy.site` 별칭을 붙이며, Discord
-  Worker는 별도 Cloudflare Workers workflow를 사용합니다.
-- `dev`는 `poudy-staging-pipeline`에서 백엔드(`poudy-staging-codebuild` →
-  `poudy-backend-staging-dg`)를 배포한 다음 프론트(`buildspec-staging-frontend.yml` →
-  `poudy-frontend-staging-dg`)를 빌드·배포합니다.
-- `main`은 `poudy-pipeline`에서 백엔드(`poudy-codebuild` → `poudy-backend-dg`)를 배포한
-  다음 프론트(`poudy-frontend-codebuild` → `poudy-frontend-dg`)를 빌드·배포합니다. 프론트
-  prerender가 운영 API를 부르므로 새 API를 쓰는 변경도 백엔드가 먼저 떠 있어야 빌드됩니다.
-- Backend CodeDeploy의 `BeforeInstall`은 `/etc/poudy/backend.env`로 DB 사전 검증을
-  수행합니다. 연결이나 필수 객체 검증이 실패하면 기존 서비스를 유지합니다. 통과하면
-  이전 JSON sync timer를 비활성화하고, 구 버전 Backend를 정지한 뒤 새 JAR를 시작하고
-  Actuator health를 확인합니다.
-- DB 설치, 초기 적재, 스키마·검색 SQL 적용, 백업/복구는 앱 CodePipeline에 들어 있지
-  않습니다. 앱 rollback도 DB 변경을 되돌리지 않으므로 DB 변경은 호환 가능한 순서로
-  별도 운영해야 합니다.
-- CodePipeline 설정은 AWS 콘솔에 있고 저장소에는 파이프라인 IaC가 없습니다. 실제 webhook,
-  artifact bucket, action 병렬성, 승인 단계는 콘솔 설정이 최종 기준입니다.
+- `.github/workflows/deploy.yml`이 `dev`는 스테이징, `main`은 운영으로 배포합니다. GitHub OIDC로
+  새 AWS 계정의 배포 역할을 받습니다.
+- 백엔드 이미지를 먼저 올리고 백엔드를 배포한 뒤 프론트를 빌드합니다. 프론트 prerender가 그 환경의
+  API를 부르므로 새 API를 쓰는 변경도 백엔드가 먼저 떠 있어야 빌드됩니다.
+- 각 호스트의 `deploy/compose/deploy.sh`는 `.env`의 이미지 태그를 바꾸고 컨테이너를 다시 띄웁니다.
+  정상으로 뜨지 않으면 이전 태그로 되돌리고, 백엔드가 실패하면 프론트 단계는 돌지 않습니다.
+- DB 설치, 초기 적재, 스키마·검색 SQL 적용, 백업/복구는 배포 워크플로에 들어 있지 않습니다. 앱
+  rollback도 DB 변경을 되돌리지 않으므로 DB 변경은 호환 가능한 순서로 별도 운영해야 합니다.
+- PR preview는 Vercel에 올리고 `pr-<PR 번호>.preview.poudy.site` 별칭을 붙입니다. Discord Worker는
+  별도 Cloudflare Workers 워크플로로 배포합니다.
 
 ## 프로세스와 주기 작업
 
@@ -239,8 +213,8 @@ flowchart TB
 - [S3 feedback pending 정리 issue #539](https://github.com/woowacourse-teams/2026-poudy/issues/539):
   DB 전환과 함께 확인해야 할 feedback 이미지 경로/정리 과제.
 - DB 호스트 설정·백업 절차: [PostgreSQL EC2 운영 문서](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/postgresql-ec2.md)
-- CodeBuild/CodeDeploy와 staging pipeline: [배포 파이프라인 문서](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/codedeploy/README.md)
-- EC2 초기화, Nginx, systemd: [배포 실행 문서](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/README.md)
+- 배포와 Nginx 정책: [배포 실행 문서](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/README.md)
+- 호스트별 Docker Compose: [EC2용 Docker Compose 배포](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/compose/README.md)
 
 > DB 운영 문서의 “현재 dev는 JSON 기반이며 DB 전환을 앞으로 배포한다”는 문장은 #546 병합
 > 뒤의 코드 상태와 맞지 않습니다. `deploy/postgresql-ec2.md`를 수정할 때 최신 main/dev의
