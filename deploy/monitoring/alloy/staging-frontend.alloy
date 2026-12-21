@@ -47,7 +47,7 @@ prometheus.scrape "unix" {
 
 prometheus.exporter.process "frontend" {
   matcher {
-    comm = ["next-server (v1"]
+    comm = ["next-server (v"]
     name = "poudy-frontend"
   }
 
