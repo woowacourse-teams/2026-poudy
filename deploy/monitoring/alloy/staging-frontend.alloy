@@ -24,11 +24,12 @@ prometheus.relabel "staging_frontend" {
 }
 
 prometheus.exporter.unix "staging_frontend" {
+  rootfs_path = "/host/root"
   enable_collectors = ["systemd"]
 
   systemd {
     enable_restarts = true
-    unit_include    = "(nginx|poudy-frontend)\\.service"
+    unit_include    = "docker[.]service"
   }
 }
 
@@ -137,7 +138,7 @@ loki.source.journal "system_kernel" {
 loki.source.journal "system_units" {
   // Messages PID 1 writes about a unit (Started, Stopped, Failed with result,
   // Scheduled restart). The units' own output is collected separately.
-  matches    = "_PID=1 UNIT=poudy-frontend.service UNIT=nginx.service UNIT=alloy.service"
+  matches    = "_PID=1 UNIT=docker.service"
   max_age    = "1h"
   labels     = { environment = "staging", service = "system", role = "frontend", source = "systemd" }
   forward_to = [loki.write.central.receiver]

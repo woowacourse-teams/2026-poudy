@@ -45,7 +45,7 @@ docker compose ps
 - **DB와 백엔드**. PostgreSQL 18의 데이터는 `pgdata`, 백엔드 로그인 세션은 `sessions` 볼륨에 저장합니다. 새 PostgreSQL은 빈 DB와 초기 관리자만 준비합니다. 서비스 계정·권한과 운영 데이터는 복원 단계에서 준비합니다. 공식 이미지는 JIT가 켜져 있어 제품 검색 함수가 백엔드의 쿼리 제한 시간을 넘으므로, Compose에서 `jit=off`로 시작합니다. 명령행 설정이라 `ALTER SYSTEM`으로 바꿔도 적용되지 않습니다. 기본 DB 연결은 사설망 TCP를 사용합니다. JDBC에 `sslmode=require`를 쓸 환경에서는 PostgreSQL에 TLS 인증서와 설정도 적용합니다. Actuator는 백엔드에서만 `http://127.0.0.1:8081/actuator/health`로 접근할 수 있습니다.
 - **프론트**. HTTP로 먼저 `/nginx-health`, `/categories`, `/api/categories`를 확인합니다. Next.js의 런타임 API는 기존과 같이 Nginx의 로컬 전용 포트 `8081`을 사용합니다. HTTPS를 켜려면 `letsencrypt` 볼륨에 기존 Nginx 템플릿이 사용하는 인증서와 키를 준비하고 `POUDY_NGINX_TLS=true`로 설정합니다. Certbot 서비스는 `certificate` 프로필로 필요할 때 실행할 수 있습니다. Storybook 도메인까지 인증서에 포함하면 HTTPS로 제공합니다. Data Hub를 연결할 호스트에서 Hub 인증서를 준비하고 `POUDY_DATAHUB_UPSTREAM`을 지정합니다.
 - **Data Hub**. 실제 SQLite와 관련 파일은 `hub-state` 볼륨에 넣을 자리를 마련했습니다. API는 SQLite 파일이 준비된 뒤 시작합니다. 빈 데이터로 기동만 검증하려면 아래 명령을 테스트 볼륨에서 한 번 실행합니다. 관리자 인증을 확인하려면 신뢰한 Nginx를 거쳐 로그인 화면과 `/api/auth/session`을 확인합니다.
-- **모니터링**. Grafana는 EC2의 `127.0.0.1:3000`에서 확인합니다. Prometheus, Loki, Tempo는 Compose 네트워크에서 요청을 받습니다. 이번 기본값은 신규 로컬 Loki 저장소입니다. 기존 S3 로그를 이어받을 때는 검증한 Loki 설정을 `POUDY_LOKI_CONFIG`로 지정합니다. 공개 경로 모니터링은 전환 이후 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`를 설정하고 `docker compose up -d`와 `docker compose restart prometheus`로 반영합니다.
+- **모니터링**. Grafana는 EC2의 `127.0.0.1:3000`에서 확인합니다. Prometheus, Loki, Tempo는 Compose 네트워크에서 요청을 받습니다. Loki 로그는 모니터링 호스트의 로컬 볼륨에 보관합니다. 공개 경로 모니터링은 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`를 설정하고 `docker compose up -d`와 `docker compose restart prometheus`로 반영합니다.
 
 한 호스트에서 프론트와 백엔드를 함께 시험할 때는 프론트의 `POUDY_FRONTEND_INTERNAL_API_PORT`를 빈 포트로 지정합니다. 백엔드는 Actuator에 `8081`을 사용합니다.
 
@@ -57,7 +57,7 @@ docker compose run --rm --no-deps --entrypoint python datahub \
 
 ### Data Hub 백업 타이머
 
-이전 EC2의 백업 타이머를 `datahub/systemd`로 옮겼습니다. 일정과 하는 일은 그대로입니다.
+Data Hub 호스트의 백업 타이머는 `datahub/systemd`에서 관리합니다.
 
 | 타이머 | 일정 | 하는 일 |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ docker compose run --rm --no-deps --entrypoint python datahub \
 | `poudy-datahub-backup-maintenance` | 6시간마다 | 로컬 백업 압축과 보관 기간 정리 |
 | `poudy-datahub-backup-audit` | 6시간마다 | 백업 용량 점검(읽기 전용) |
 
-이전 EC2는 호스트의 Python으로 스크립트를 실행했습니다. 새 호스트는 떠 있는 Data Hub 컨테이너에 `docker compose exec`로 들어가 실행합니다. 사용 중인 백업 파일을 건너뛰는 검사가 `/proc`을 읽기 때문에, API와 같은 컨테이너에서 돌아야 API가 열어 둔 파일을 알아봅니다. 보관 정리는 처음 한 번 `initialize`로 상태 파일을 만들어야 시작합니다. 원격 백업 삭제는 따로 켜기 전까지 하지 않습니다.
+타이머는 떠 있는 Data Hub 컨테이너에 `docker compose exec`로 들어가 실행합니다. 사용 중인 백업 파일을 건너뛰는 검사가 `/proc`을 읽기 때문에, API와 같은 컨테이너에서 돌아야 API가 열어 둔 파일을 알아봅니다. 보관 정리는 처음 한 번 `initialize`로 상태 파일을 만들어야 시작합니다. 원격 백업 삭제는 따로 켜기 전까지 하지 않습니다.
 
 ```sh
 cd /opt/poudy/repo/deploy/compose/datahub
@@ -82,8 +82,6 @@ sudo systemctl enable --now poudy-datahub-backup-daily.timer poudy-datahub-backu
 
 `.github/workflows/deploy.yml`이 `dev`는 스테이징, `main`은 운영으로 배포합니다.
 
-순서는 CodePipeline과 같습니다.
-
 1. 백엔드 이미지를 ARM 러너에서 빌드해 ECR `poudy-backend`에 커밋 앞 8자리 태그로 올립니다. 같은 태그가 이미 있으면 빌드를 건너뜁니다.
 2. SSM Run Command로 백엔드 호스트에서 `deploy/compose/deploy.sh`를 실행합니다.
 3. 백엔드가 정상으로 뜬 뒤 프론트 이미지를 빌드합니다. Next.js prerender가 그 환경의 공개 API를 부르기 때문입니다. ECR 태그는 덮어쓸 수 없어서 프론트 태그에는 실행 번호를 붙입니다.
@@ -95,7 +93,7 @@ AWS 접근은 액세스 키 없이 GitHub OIDC로 합니다. 새 계정의 `poud
 
 ## 호스트 관측 연결
 
-모니터링 서버에서 별도 검증용 Cloudflare Tunnel을 연결할 때는 `.env.tunnel`에 `TUNNEL_TOKEN`을 넣고 실행합니다.
+모니터링 서버에서 Grafana용 Cloudflare Tunnel을 연결할 때는 `.env.tunnel`에 `TUNNEL_TOKEN`을 넣고 실행합니다.
 
 ```sh
 docker compose --profile tunnel up -d
@@ -110,6 +108,6 @@ Tunnel은 `monitoring.poudy.site`를 Grafana `http://grafana:3000`에 연결합�
 docker compose -f compose.yaml -f ../monitoring/alloy.compose.yaml up -d alloy
 ```
 
-Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 프론트 nginx와 PostgreSQL 로그는 이전 EC2처럼 호스트의 `/var/log/nginx`, `/var/log/postgresql`에 파일로 남겨 기존 Alloy 설정이 그대로 읽게 합니다. PostgreSQL은 요일별 파일(`postgresql-%a.log`)을 쓰고 일주일 뒤 같은 파일을 비워 다시 씁니다. nginx 로그는 프론트 호스트에 `frontend/logrotate-nginx`를 `/etc/logrotate.d/poudy-nginx`로 설치해 돌립니다. 기존 systemd 서비스와 CodeDeploy를 조회하는 패널은 새 컨테이너 상태와 별개이므로 전환 검증에는 Compose 상태, Actuator, 공개 경로 프로브를 사용합니다. Data Hub 백업 타이머는 아래 "Data Hub 백업 타이머"를 따릅니다. 이전 EC2의 CodeDeploy 수집기는 옮기지 않습니다.
+Alloy는 기존 지표와 로그 필터를 재사용하고 백엔드 로그를 Docker의 journald 태그로 읽습니다. 프론트 nginx와 PostgreSQL 로그는 호스트의 `/var/log/nginx`, `/var/log/postgresql`에 파일로 남겨 기존 Alloy 설정이 그대로 읽게 합니다. PostgreSQL은 요일별 파일(`postgresql-%a.log`)을 쓰고 일주일 뒤 같은 파일을 비워 다시 씁니다. nginx 로그는 프론트 호스트에 `frontend/logrotate-nginx`를 `/etc/logrotate.d/poudy-nginx`로 설치해 돌립니다. 수집 설정을 바꾸면 [Alloy를 다시 만들고 수집 상태를 확인합니다](../monitoring/README.md#수집-설정-변경과-확인).
 
-Grafana 알림은 `deploy/monitoring/grafana/provisioning/alerting`에서 읽습니다. 이전 Grafana에서 화면으로 만든 서비스 경보는 `poudy-service-alerts.json`으로 옮겼습니다. 프론트 공개 경로, 백엔드 Actuator·프로세스·CPU·메모리·디스크·지표 끊김 경보입니다. systemd 단위 상태를 보던 `Poudy Backend Service Down`은 컨테이너에는 해당 단위가 없어 옮기지 않았습니다. 같은 상황은 `Backend Process Missing`과 `Backend Actuator Health Down`이 알립니다. 연락처 `Discord Production`은 `poudy-contact-points.yaml`이 만들고, 주소는 Parameter Store `/poudy/monitoring/discord-production-webhook`에서 받은 `.env.discord-webhook`으로 넘깁니다. 이 파일이 없으면 Grafana가 프로비저닝에 실패해 시작하지 않습니다. 프론트 경보는 공개 경로 프로브 결과를 쓰므로 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`가 아니면 실패로 판정합니다.
+Grafana 알림은 `deploy/monitoring/grafana/provisioning/alerting`에서 읽습니다. 이전 Grafana에서 화면으로 만든 서비스 경보는 `poudy-service-alerts.json`으로 옮겼습니다. 프론트 공개 경로, 백엔드 Actuator·프로세스·CPU·메모리·디스크·지표 끊김 경보입니다. 백엔드 장애는 `Backend Process Missing`과 `Backend Actuator Health Down`이 알립니다. 연락처 `Discord Production`은 `poudy-contact-points.yaml`이 만들고, 주소는 Parameter Store `/poudy/monitoring/discord-production-webhook`에서 받은 `.env.discord-webhook`으로 넘깁니다. 이 파일이 없으면 Grafana가 프로비저닝에 실패해 시작하지 않습니다. 프론트 경보는 공개 경로 프로브 결과를 쓰므로 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`가 아니면 실패로 판정합니다.

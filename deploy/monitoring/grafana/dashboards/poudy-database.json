@@ -419,7 +419,7 @@
       "id": 8,
       "type": "stat",
       "title": "PostgreSQL service",
-      "description": "systemd state of postgresql.service (1 = active).",
+      "description": "PostgreSQL exporter connection to the database (1 = up).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
