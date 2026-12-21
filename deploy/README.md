@@ -67,7 +67,7 @@ staging 프론트도 운영과 같은 구조입니다(#654). 세션 쿠키를 �
 - `/sitemap-pages.xml`, `/sitemap-products.xml`, `/sitemap-ingredients.xml`: 완성된 200 XML만
   `poudy_sitemaps` 파일 캐시에 저장합니다. 제품은 12시간, 페이지·성분은 24시간
   유지하며 만료 갱신이나 일시적인 Next.js 5xx에는 기존 정상 XML을 제공합니다.
-  프론트 배포의 `ApplicationStart`가 Nginx 재시작 전에 이 캐시를 비웁니다.
+  캐시는 Nginx 컨테이너에만 남으므로 컨테이너를 교체하면 비워집니다.
   cache key는 query와 요청 헤더를 제외한 `sitemap:$uri`이고, Cookie·Authorization·
   RSC 관련 헤더는 upstream에 전달하지 않습니다.
 
@@ -87,11 +87,11 @@ HTML/RSC 페이지와 sitemap에는 별도 요청 제한을 적용하지 않습�
 
 access log는 query string이 없는 `$uri`, listener port와 `$limit_req_status`를 기록합니다.
 
-설정을 반영할 때는 다음 순서를 지킵니다.
+Nginx 템플릿은 이미지에 포함됩니다. 프론트 배포가 끝나면 운영 프론트 호스트에서 확인합니다.
 
 ```bash
-sudo nginx -t
-sudo systemctl reload nginx
+cd /opt/poudy/repo/deploy/compose/frontend
+sudo docker compose exec -T nginx nginx -t
 curl --fail --silent --show-error -D - \
   https://poudy.site/api/categories -o /dev/null
 curl --fail --silent --show-error -D - \
@@ -99,7 +99,7 @@ curl --fail --silent --show-error -D - \
 ```
 
 두 번째 요청에 `X-Poudy-Cache: HIT`가 나타나는지 확인합니다. 설정을 되돌릴 때는
-이 커밋의 Nginx 템플릿을 이전 버전으로 복원하고 `nginx -t` 성공 후 reload합니다.
+Nginx 템플릿을 이전 버전으로 복원하고 프론트를 다시 배포합니다.
 
 HTTPS 활성화 후 로컬 검증:
 

@@ -1,12 +1,8 @@
 # Poudy 전체 서비스·배포 구조
 
-이 문서는 DB 전환이 반영된 `origin/main` (`0d9ef767`, 2026-09-28)과
-`origin/dev` (`50495b90`, 2026-09-28)을 기준으로 요청 흐름, EC2 역할, DB 연결,
-CI/CD, 주기 작업을 한 곳에서 설명합니다. 2026-12-21에 새 AWS 계정으로 옮기면서(#1342)
-"빌드와 배포 흐름"은 새 구성으로 고쳤습니다. 나머지 절의 EC2 이름, systemd 서비스, 사설 IP는
-옮기기 전 기준이고, 지금은 각 호스트가 같은 역할을 Docker Compose 컨테이너로 실행합니다.
-보안 그룹, DNS, 비밀 값은 저장소 밖에서 관리하므로 실제 변경 전 콘솔과 각 호스트 상태를
-대조해야 합니다.
+운영과 스테이징은 각각 프론트, 백엔드, DB를 별도 EC2에서 Docker Compose로 실행합니다.
+[계정 이전 기록](https://github.com/woowacourse-teams/2026-poudy/issues/1342)과
+[역할별 실행 절차](../../deploy/compose/README.md)를 함께 참고하세요.
 
 ## 전체 요청 흐름
 
@@ -19,16 +15,16 @@ flowchart LR
     subgraph prod[Production]
         subgraph prodfe[Frontend EC2]
             prodnginx[Nginx :80/:443]
-            prodnext[Next.js systemd<br/>127.0.0.1:3000]
+            prodnext[Next.js 컨테이너<br/>127.0.0.1:3000]
             prodlocal[내부 Nginx listener<br/>127.0.0.1:8081]
         end
-        prodbe[Backend EC2<br/>Spring Boot systemd :8080]
+        prodbe[Backend EC2<br/>Spring Boot 컨테이너 :8080]
     end
 
     subgraph staging[Staging]
         subgraph stagefe[Frontend EC2]
             stagenginx[Nginx :80/:443]
-            stagenext[Next.js systemd<br/>127.0.0.1:3000]
+            stagenext[Next.js 컨테이너<br/>127.0.0.1:3000]
             stagelocal[내부 Nginx listener<br/>127.0.0.1:8081]
         end
         stageapp[Backend EC2<br/>Spring Boot 컨테이너 :8080]
@@ -50,7 +46,7 @@ flowchart LR
         loki[Loki]
         tunnel[Cloudflare Tunnel]
     end
-    alloy[Alloy agents on FE/BE EC2]
+    alloy[프론트·백엔드·DB 호스트의 Alloy]
 
     user -->|https://poudy.site| dns --> prodnginx
     mobile -->|서비스 WebView URL| dns
@@ -70,7 +66,7 @@ flowchart LR
     user -->|PR preview| vercel
     vercel -->|STAGING_API_BASE_URL<br/>https://staging.poudy.site/api/*| stagenginx
 
-    prodbe -->|피드백 이미지 객체| s3[(비공개 S3<br/>피드백 이미지)]
+    prodbe -->|피드백 이미지 객체| s3[(S3 poudy-storage<br/>비공개 피드백 이미지)]
     stageapp -->|스테이징 prefix| s3
     blackbox -->|HTTPS probe| prodnginx
     blackbox -->|HTTPS probe| stagenginx
@@ -78,51 +74,33 @@ flowchart LR
     prodbe -->|로컬 지표·Actuator·로그 수집| alloy
     stagenginx -->|로컬 지표 수집| alloy
     stageapp -->|로컬 지표·Actuator·로그 수집| alloy
-    alloy -->|Cloudflare Access remote write| tunnel
-    tunnel -->|metrics-write| prometheus
-    tunnel -->|logs-write| loki
+    proddb --> alloy
+    stagedb --> alloy
+    alloy -->|사설망 지표| prometheus
+    alloy -->|사설망 로그| loki
+    alloy -->|스테이징 트레이스| tempo[Tempo]
+    tempo --> grafana
     prometheus --> grafana
     loki --> grafana
 ```
 
-### Production 웹 요청
+### 웹 요청
 
-- `https://www.poudy.site/*`는 경로와 query string을 보존해 `https://poudy.site/*`로
-  이동합니다. `poudy.site`는 Production Frontend EC2의 EIP를 가리킵니다.
-- Frontend EC2의 Nginx가 TLS를 종료합니다. 공개 브라우저의 `/api/*` 요청은 Backend
-  EC2의 사설 주소 `10.0.3.84:8080`으로 전달하고, 페이지·RSC·기타 경로는 같은 EC2의
-  Next.js 프로세스 `127.0.0.1:3000`으로 전달합니다.
-- Next.js 서버 컴포넌트와 런타임 sitemap은 Frontend EC2의 로컬 Nginx listener
-  `127.0.0.1:8081`을 통해 같은 Backend EC2에 요청합니다. 이 listener는 백엔드 Actuator의
-  `127.0.0.1:8081`과 다른 EC2에 있으므로 포트가 겹치지 않습니다.
-- Frontend EC2에는 Nginx와 Next.js가 있고, Backend EC2에는 Spring Boot JAR가 있습니다.
-  ALB는 사용하지 않습니다.
+운영은 `poudy.site`, 스테이징은 `staging.poudy.site`에서 요청을 받습니다.
+`www.poudy.site`는 경로와 쿼리 문자열을 유지한 채 `poudy.site`로 리다이렉트합니다.
 
-### Staging 웹 요청
-
-- Production과 같은 구조입니다. `staging.poudy.site`는 Staging Frontend EC2의 EIP를
-  가리키고, 그 Nginx가 `/api/*`는 Backend EC2의 사설 주소 `10.0.0.185:8080`으로,
-  나머지는 Next.js `127.0.0.1:3000`으로 보냅니다. Nginx 설정은 Production과 같은 템플릿을
-  `deploy/config/frontend-site-staging.env` 값으로 채웁니다(#654).
-- PR preview는 Vercel에 두고 `pr-<PR 번호>.preview.poudy.site`로 엽니다. API는 같은
-  `https://staging.poudy.site/api/*`를 부르므로, 서버의 `CLIENT_DOMAIN`은
-  `https://*.preview.poudy.site`만 허용합니다(#657).
-- Staging Backend EC2의 사설 주소는 `10.0.0.185`입니다. Backend EC2에서 DB로 가는
-  연결은 공개 주소가 아니라 Staging DB EC2의 사설 주소 `10.0.100.228:5432`를 사용합니다.
+- 프론트 호스트의 Nginx가 TLS를 처리합니다. 브라우저의 `/api/*` 요청은 해당 환경의
+  `POUDY_BACKEND_UPSTREAM`으로, 페이지와 RSC 요청은 로컬 Next.js로 보냅니다.
+- Next.js 서버 컴포넌트와 사이트맵은 로컬 Nginx의 `127.0.0.1:8081`을 통해 백엔드에 요청합니다.
+  백엔드의 Actuator는 별도 호스트에서 같은 포트를 사용합니다.
+- PR 미리보기는 Vercel에서 `pr-<PR 번호>.preview.poudy.site`로 열고 스테이징 API를 호출합니다.
+- 운영 Nginx는 `datahub.poudy.site` 요청을 Data Hub의 사설 주소로 전달합니다.
 
 ### PostgreSQL과 파일 저장
 
-- PostgreSQL `18.6`은 앱 EC2와 분리된 EC2에서 `postgresql.service`로 실행합니다.
-  환경마다 DB EC2가 따로 있고, 둘 다 `project-storage-a` 서브넷에 있습니다.
-- Production Backend는 `10.0.100.69`의 `poudy_prod`, Staging Backend는 `10.0.100.228`의
-  `poudy_staging`에 연결합니다. staging 부하 시험이 운영 DB 자원을 쓰지 않도록 2026-11-16에 나눴습니다.
-- 각 Backend EC2의 `/etc/poudy/backend.env`가 `POUDY_DB_URL`, 사용자, 비밀번호와
-  환경별 S3 prefix를 제공합니다. 파일은 저장소나 배포 artifact에 넣지 않습니다.
-- 스키마와 검색 객체는 앱 배포와 분리해 DB 운영자가 준비합니다. CodeDeploy는 DB를
-  생성하거나 SQL을 적용하지 않고, 연결·필수 테이블·검색 뷰/함수·카탈로그 데이터가
-  있는지 읽기 전용으로 검사합니다.
-- 피드백 및 카탈로그 데이터는 PostgreSQL에 있습니다. 피드백 이미지 파일은 비공개 S3에
-  두며, 업로드 후 앱 작업이 pending 이미지를 최종 위치로 옮깁니다.
+백엔드는 Parameter Store에서 배포 시 받은 설정으로 운영 `poudy_prod` 또는 스테이징
+`poudy_staging`에 접속합니다. Data Hub도 환경별 접속 정보로 카탈로그를 반영합니다.
+상품 이미지와 비공개 첨부 파일은 S3 `poudy-storage`에 저장합니다.
 
 ## 빌드와 배포 흐름
 
@@ -170,52 +148,15 @@ flowchart TB
 
 | 위치 | 서비스 / 작업 | 현재 책임 |
 | --- | --- | --- |
-| Production Frontend EC2 | `nginx.service` | HTTP→HTTPS, TLS, 브라우저 API·SSR·정적 요청 라우팅 |
-| Production Frontend EC2 | `poudy-frontend.service` | Next.js standalone, loopback `:3000` |
-| Production / Staging Backend EC2 | `poudy-backend.service` | Spring Boot JAR, DB와 S3 접근 |
-| Production / Staging DB EC2 | `postgresql.service` | 환경별 PostgreSQL 논리 DB 하나씩 제공 |
-| Production / Staging DB EC2 | `poudy-db-backup.timer` | 저장소 밖에서 수동 관리. 매일 20:00 UTC / 05:00 KST에 그 호스트 DB의 `pg_dump -Fc`를 S3로 업로드 |
-| Backend Spring 프로세스 | Feedback 이미지 transfer schedule | `fixedDelay=PT5M`, 초기 지연 1분. 5분 systemd timer가 아님 |
-| Backend Spring 프로세스 | Feedback retention schedule | 매일 03:30 `Asia/Seoul`, 최대 83일 지난 데이터 정리 |
-| Backend Spring 프로세스 | 검색어 순위 갱신 | Spring `@Scheduled`, 10분 버킷 기준 |
+| 프론트 | `nginx`, `frontend` | HTTPS 요청 처리, API 프록시, Next.js 실행 |
+| 백엔드 | `backend` | Spring Boot 실행, DB와 S3 접근, 예약 작업 실행 |
+| DB | `postgres`, `poudy-db-backup.timer` | PostgreSQL 실행, 매일 05:00 KST에 S3 백업 |
+| Data Hub | `datahub`와 호스트 타이머 | 카탈로그 관리, SQLite 백업과 복원 검증 |
+| 모니터링 | Grafana와 수집 서비스 | 지표·로그·트레이스 조회, Discord 경보 |
+| Cloudflare | Discord Worker | 배포 결과 전달, 5분마다 Grafana 상태 확인 |
 
-### 예전 5분 timer 정리
+## 운영 문서
 
-예전 `poudy-data-sync.timer`는 S3 JSON을 `/opt/poudy/data`로 복사하던 작업입니다. DB
-전환 후에는 이 동기화가 데이터 원본을 덮거나 오래된 JSON을 읽게 할 수 있어 목표 구성에서
-제거했습니다.
-
-- `origin/main`·`origin/dev`의 Backend artifact에는 `poudy-data-sync.service`와
-  `poudy-data-sync.timer`가 포함되지 않습니다.
-- Backend bootstrap은 이전 timer를 `disable --now`하고, CodeDeploy `BeforeInstall`은
-  남아 있는 timer와 실행 중인 oneshot service를 다시 비활성화·정지합니다.
-- 기존 호스트에 unit 파일이 남아 있어도 활성화되면 안 됩니다. 전환 후에는
-  `systemctl is-enabled poudy-data-sync.timer`가 `disabled` 또는 `not-found`인지 확인합니다.
-- 5분 간격의 피드백 이미지 이동은 Spring 작업입니다. 별도 systemd timer를 만들지 않습니다.
-- DB 백업은 다른 목적의 DB EC2 전용 timer이며, 5분 sync와 혼동하지 않습니다. 현재 DB
-  backup unit과 script는 저장소에 없으므로 DB 운영 문서/호스트 설정이 기준입니다. 현재
-  문서는 `Persistent=true`가 설정되지 않았고 실제 적재 데이터의 복원 검증은 아직 안 됐다고
-  기록하므로, 백업 파일 생성과 복구 가능성을 같은 것으로 보지 않습니다.
-
-현재 저장소 작업 브랜치가 `origin/main`·`origin/dev`보다 뒤처진 경우 해당 작업 트리에는
-예전 JSON sync unit이 남아 있을 수 있습니다. 이 문서는 최신 두 통합 브랜치의 목표 구조를
-기록하며, 배포 전 현재 체크아웃 브랜치의 CodeDeploy artifact와 EC2의 systemd 상태를
-함께 대조해야 합니다.
-
-## DB·배포 이슈와 기준 문서
-
-- [PostgreSQL EC2 운영 구성 PR #541](https://github.com/woowacourse-teams/2026-poudy/pull/541):
-  DB EC2, 논리 DB, 네트워크, 적재, S3 백업 기록.
-- [Backend PostgreSQL 전환 PR #546](https://github.com/woowacourse-teams/2026-poudy/pull/546):
-  Backend 저장소와 API를 PostgreSQL 기반으로 전환하고 배포 사전검증을 추가.
-- [PostgreSQL 검색 전환 issue #492](https://github.com/woowacourse-teams/2026-poudy/issues/492):
-  카탈로그 검색 SQL·기능의 전환 흐름.
-- [S3 feedback pending 정리 issue #539](https://github.com/woowacourse-teams/2026-poudy/issues/539):
-  DB 전환과 함께 확인해야 할 feedback 이미지 경로/정리 과제.
-- DB 호스트 설정·백업 절차: [PostgreSQL EC2 운영 문서](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/postgresql-ec2.md)
-- 배포와 Nginx 정책: [배포 실행 문서](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/README.md)
-- 호스트별 Docker Compose: [EC2용 Docker Compose 배포](https://github.com/woowacourse-teams/2026-poudy/blob/main/deploy/compose/README.md)
-
-> DB 운영 문서의 “현재 dev는 JSON 기반이며 DB 전환을 앞으로 배포한다”는 문장은 #546 병합
-> 뒤의 코드 상태와 맞지 않습니다. `deploy/postgresql-ec2.md`를 수정할 때 최신 main/dev의
-> 배포·DB 설정으로 해당 상태 설명도 같이 갱신해야 합니다.
+- [배포와 Nginx 정책](../../deploy/README.md)
+- [PostgreSQL 설정과 백업 확인](../../deploy/postgresql-ec2.md)
+- [로그 수집과 모니터링](../../deploy/monitoring/README.md)
