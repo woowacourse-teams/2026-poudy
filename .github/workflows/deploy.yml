@@ -153,7 +153,7 @@ jobs:
 
       - run: .github/scripts/deploy-host.sh frontend "${{ needs.target.outputs.environment }}" "${{ needs.target.outputs.frontend-tag }}"
 
-  # 단계별 결과를 Discord 배포 채널로 보낸다. 실패하면 어느 단계에서 멈췄고 서버에 무엇이 떠 있는지 함께 알린다.
+  # 배포가 끝까지 성공했는지 한 줄로 Discord 배포 채널에 알린다. 어느 단계에서 멈췄는지는 실행 기록에서 본다.
   # Discord Worker 는 이 워크플로의 일반 workflow_run 알림을 보내지 않으므로 이 잡이 유일한 배포 알림이다.
   # 배포가 꺼져 있어 target 이 건너뛰면 알리지 않는다.
   notify:
@@ -167,30 +167,18 @@ jobs:
           NOTIFY_URL: ${{ vars.WORKER_NOTIFY_URL }}
           NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
           ENVIRONMENT: ${{ needs.target.outputs.environment }}
-          BACKEND_TAG: ${{ needs.target.outputs.tag }}
-          FRONTEND_TAG: ${{ needs.target.outputs.frontend-tag }}
-          BACKEND_IMAGE: ${{ needs.backend-image.result }}
-          BACKEND_DEPLOY: ${{ needs.backend-deploy.result }}
-          FRONTEND_IMAGE: ${{ needs.frontend-image.result }}
-          FRONTEND_DEPLOY: ${{ needs.frontend-deploy.result }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          OUTCOME: ${{ needs.frontend-deploy.result == 'success' && 'success' || 'failure' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$NOTIFY_URL" ] || [ -z "$NOTIFY_TOKEN" ]; then
             echo "::warning::알림 설정이 없어 배포 결과를 보내지 못했습니다."
             exit 0
           fi
-          # 머지 커밋은 첫 줄이 "Merge pull request #..." 라 빈 줄 다음의 PR 제목을 쓴다.
-          title="$(printf '%s\n' "$COMMIT_MESSAGE" | awk 'NR==1 && !/^Merge pull request /{print; exit} NR>1 && NF{print; exit}')"
           [ "$ENVIRONMENT" = production ] && channel=production || channel=staging
-          jq -n --arg channel "$channel" --arg sha "$GITHUB_SHA" --arg title "$title" \
-            --arg backendTag "$BACKEND_TAG" --arg frontendTag "$FRONTEND_TAG" --arg runUrl "$RUN_URL" \
-            --arg repository "$GITHUB_REPOSITORY" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
-            --arg bi "$BACKEND_IMAGE" --arg bd "$BACKEND_DEPLOY" --arg fi "$FRONTEND_IMAGE" --arg fd "$FRONTEND_DEPLOY" '{
-              kind: "deploy-result", channel: $channel, sha: $sha, backendTag: $backendTag, frontendTag: $frontendTag,
-              runUrl: $runUrl, repository: $repository, runAttempt: $attempt,
-              stages: {backendImage: $bi, backendDeploy: $bd, frontendImage: $fi, frontendDeploy: $fd}
-            } + (if $title == "" then {} else {commitTitle: ($title | .[0:300])} end)' > payload.json
+          jq -n --arg channel "$channel" --arg outcome "$OUTCOME" --arg runUrl "$RUN_URL" \
+            --arg repository "$GITHUB_REPOSITORY" \
+            '{kind: "deploy-result", channel: $channel, outcome: $outcome, runUrl: $runUrl, repository: $repository}' \
+            > payload.json
           curl --fail --silent --show-error --retry 3 --retry-all-errors \
             --header "Authorization: Bearer $NOTIFY_TOKEN" \
             --header 'Content-Type: application/json' \

@@ -46,30 +46,16 @@ const seoReportSchema = z.object({
 
 export type SeoReport = z.infer<typeof seoReportSchema>;
 
-const deployStageResult = z.enum(["success", "failure", "cancelled", "skipped"]);
-
-// Deploy 워크플로의 각 잡 결과(needs.<job>.result)를 그대로 받는다. 어느 단계에서 멈췄는지와
-// 호스트가 어떻게 남았는지는 embeds/deploy.ts 가 단계 결과로 판단한다.
+// Deploy 워크플로가 끝까지 성공했는지만 받는다. 어느 단계에서 멈췄는지는 실행 기록에서 본다.
 const deployResultSchema = z.object({
   ...baseFields,
   kind: z.literal("deploy-result"),
   channel: z.enum(["staging", "production"]),
-  stages: z.object({
-    backendImage: deployStageResult,
-    backendDeploy: deployStageResult,
-    frontendImage: deployStageResult,
-    frontendDeploy: deployStageResult,
-  }),
-  sha: z.string().regex(/^[0-9a-f]{7,40}$/),
-  backendTag: z.string().max(128),
-  frontendTag: z.string().max(128),
-  commitTitle: z.string().max(300).optional(),
+  outcome: z.enum(["success", "failure"]),
   runUrl: z.url(),
-  runAttempt: z.number().int().min(1).optional(),
 });
 
 export type DeployResult = z.infer<typeof deployResultSchema>;
-export type DeployStageResult = z.infer<typeof deployStageResult>;
 
 // 알림 종류를 더하려면 여기에 스키마를, embeds/ 에 모양을 더한다. 보내는 쪽이
 // 제목이나 색을 넘기는 자리는 두지 않는다. 그래야 알림 모양이 한곳에 모인다.
