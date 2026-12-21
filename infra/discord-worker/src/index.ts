@@ -13,6 +13,7 @@ import {
   storedPullRequestEmbed,
 } from "./embeds/collaboration.ts";
 import { discussionCommentEmbed, discussionEmbed, wikiEmbed } from "./embeds/community.ts";
+import { deployResultEmbed } from "./embeds/deploy.ts";
 import { seoReportEmbed } from "./embeds/seo.ts";
 import type { DiscordEmbed } from "./embeds/shared.ts";
 import {
@@ -465,9 +466,15 @@ async function deliverParsedEvent(parsedEvent: ParsedGitHubEvent, env: WorkerEnv
   return deliveryResponse(await sendDiscordEmbed(webhookUrl, embed), webhookKey);
 }
 
-// 지금은 kind 가 하나뿐이라 곧장 부른다. 종류가 늘면 여기서 kind 로 가른다.
 function notifyEmbed(payload: NotifyPayload): DiscordEmbed {
-  return seoReportEmbed(payload);
+  switch (payload.kind) {
+    case "seo-report":
+      return seoReportEmbed(payload);
+    case "deploy-result":
+      return deployResultEmbed(payload);
+    default:
+      return assertNever(payload);
+  }
 }
 
 // GitHub Webhook 이 실어 오지 않는 소식을 워크플로가 직접 보내는 자리다.

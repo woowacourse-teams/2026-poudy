@@ -46,9 +46,20 @@ const seoReportSchema = z.object({
 
 export type SeoReport = z.infer<typeof seoReportSchema>;
 
+// Deploy 워크플로가 끝까지 성공했는지만 받는다. 어느 단계에서 멈췄는지는 실행 기록에서 본다.
+const deployResultSchema = z.object({
+  ...baseFields,
+  kind: z.literal("deploy-result"),
+  channel: z.enum(["staging", "production"]),
+  outcome: z.enum(["success", "failure"]),
+  runUrl: z.url(),
+});
+
+export type DeployResult = z.infer<typeof deployResultSchema>;
+
 // 알림 종류를 더하려면 여기에 스키마를, embeds/ 에 모양을 더한다. 보내는 쪽이
 // 제목이나 색을 넘기는 자리는 두지 않는다. 그래야 알림 모양이 한곳에 모인다.
-export const notifySchema = z.discriminatedUnion("kind", [seoReportSchema]);
+export const notifySchema = z.discriminatedUnion("kind", [seoReportSchema, deployResultSchema]);
 
 export type NotifyPayload = z.infer<typeof notifySchema>;
 

@@ -50,6 +50,8 @@ function deploymentWebhookKey(target: string | null | undefined): WebhookKey | u
   return undefined;
 }
 
+export const deployWorkflowPath = ".github/workflows/deploy.yml";
+
 export function assertNever(value: never): never {
   throw new TypeError(`Unhandled variant: ${JSON.stringify(value)}`);
 }
@@ -78,6 +80,12 @@ export function webhookKeyFor(parsedEvent: ParsedGitHubEvent): WebhookKey | unde
       // deployment 채널에는 머지로 생긴 push 만 남긴다. 다른 워크플로가 끝나 이어
       // 도는 것(workflow_run)이나 예약·수동 실행은 배포와 무관하다.
       if (run.event !== "push") {
+        return undefined;
+      }
+
+      // Deploy 워크플로는 단계별 결과를 /notify 로 직접 보낸다(embeds/deploy.ts). 일반 알림까지
+      // 보내면 같은 배포가 두 번 뜨고, 배포가 꺼져 있을 때는 '건너뜀'만 쌓인다.
+      if (run.path === deployWorkflowPath) {
         return undefined;
       }
 

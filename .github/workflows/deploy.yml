@@ -152,3 +152,34 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - run: .github/scripts/deploy-host.sh frontend "${{ needs.target.outputs.environment }}" "${{ needs.target.outputs.frontend-tag }}"
+
+  # 배포가 끝까지 성공했는지 한 줄로 Discord 배포 채널에 알린다. 어느 단계에서 멈췄는지는 실행 기록에서 본다.
+  # Discord Worker 는 이 워크플로의 일반 workflow_run 알림을 보내지 않으므로 이 잡이 유일한 배포 알림이다.
+  # 배포가 꺼져 있어 target 이 건너뛰면 알리지 않는다.
+  notify:
+    name: 배포 결과 알림
+    needs: [target, backend-image, backend-deploy, frontend-image, frontend-deploy]
+    if: always() && needs.target.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NOTIFY_URL: ${{ vars.WORKER_NOTIFY_URL }}
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          ENVIRONMENT: ${{ needs.target.outputs.environment }}
+          OUTCOME: ${{ needs.frontend-deploy.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$NOTIFY_URL" ] || [ -z "$NOTIFY_TOKEN" ]; then
+            echo "::warning::알림 설정이 없어 배포 결과를 보내지 못했습니다."
+            exit 0
+          fi
+          [ "$ENVIRONMENT" = production ] && channel=production || channel=staging
+          jq -n --arg channel "$channel" --arg outcome "$OUTCOME" --arg runUrl "$RUN_URL" \
+            --arg repository "$GITHUB_REPOSITORY" \
+            '{kind: "deploy-result", channel: $channel, outcome: $outcome, runUrl: $runUrl, repository: $repository}' \
+            > payload.json
+          curl --fail --silent --show-error --retry 3 --retry-all-errors \
+            --header "Authorization: Bearer $NOTIFY_TOKEN" \
+            --header 'Content-Type: application/json' \
+            --data @payload.json "$NOTIFY_URL"
