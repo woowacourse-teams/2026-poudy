@@ -1,0 +1,9 @@
+[Unit]
+Description=Poudy Data Hub backup capacity audit (read only)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/poudy/repo/deploy/compose/datahub
+ExecStart=/usr/bin/docker compose exec -T datahub python scripts/audit_hub_backups.py --db /var/lib/poudy-datahub/poudy-data-hub.sqlite3
