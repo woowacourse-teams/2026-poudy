@@ -74,13 +74,16 @@ fi
 
 for var in "${image_vars[@]}"; do
     image="$(current_image "${var}")"
-    sed -i "s#^${var}=.*#${var}=${image%:*}:${tag}#" .env
+    # A rollback or a manual pin can leave an image digest (repo@sha256:...) here.
+    repository="${image%@*}"
+    [[ ${repository} == "${image}" ]] && repository="${image%:*}"
+    sed -i "s#^${var}=.*#${var}=${repository}:${tag}#" .env
 done
 
 aws ecr get-login-password | docker login --username AWS --password-stdin "${registry}" > /dev/null
 "${compose[@]}" config --quiet
 
-echo "Deploying ${role} ${environment}: ${previous_image##*:} -> ${tag}"
+echo "Deploying ${role} ${environment}: ${previous_image##*[:@]} -> ${tag}"
 if "${compose[@]}" pull --quiet "${services[@]}" \
     && "${compose[@]}" up -d --wait --wait-timeout 300 "${services[@]}"; then
     "${compose[@]}" ps --format '{{.Service}} {{.Image}} {{.Status}}' "${services[@]}"

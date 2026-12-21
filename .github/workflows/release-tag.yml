@@ -1,7 +1,7 @@
 name: Release Tag
 
 # dev -> main PR 이 머지되면 major/minor/patch 레이블을 읽어 태그와 릴리스를 만든다.
-# 레이블이 없는 머지는 그냥 지나간다. 배포는 CodePipeline 이 따로 잡으므로
+# 레이블이 없는 머지는 그냥 지나간다. 배포는 Deploy 워크플로가 따로 잡으므로
 # 이 워크플로는 버전 번호와 릴리스 노트만 책임진다.
 on:
   pull_request:

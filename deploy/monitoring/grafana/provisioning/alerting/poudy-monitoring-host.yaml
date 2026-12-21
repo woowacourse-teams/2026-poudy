@@ -1,6 +1,4 @@
-# Monitoring EC2 의 /opt/poudy-monitoring/config/grafana/provisioning/alerting/poudy-monitoring-host.yaml 원본.
-# Monitoring EC2 자신의 루트 디스크 경보. 지표는 compose.override.yaml 의 node-exporter, Prometheus job monitoring_node.
-# 알림은 기존 UI 경보와 같은 "Discord Production" 연락처로 보낸다. 연락처와 알림 정책은 바꾸지 않는다.
+# 모니터링 호스트 루트 디스크 경보. Prometheus의 monitoring_node 작업이 node-exporter에서 지표를 읽는다.
 apiVersion: 1
 groups:
   - orgId: 1

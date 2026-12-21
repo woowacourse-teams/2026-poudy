@@ -16,7 +16,7 @@
       "id": 1,
       "type": "logs",
       "title": "Backend Logs",
-      "description": "Production backend systemd journal logs collected by Alloy and stored in Loki.",
+      "description": "Production backend container journal logs collected by Alloy and stored in Loki.",
       "datasource": {
         "type": "loki",
         "uid": "loki"

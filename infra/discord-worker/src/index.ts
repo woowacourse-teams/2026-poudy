@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { checkDeploymentHeartbeat, handleDeployment } from "./deployment.ts";
-
 import { type DiscordDeliveryResult, editDiscordEmbed, sendDiscordEmbed } from "./discord.ts";
 import { deploymentStatusEmbed, workflowRunEmbed } from "./embeds/cicd.ts";
 import {
@@ -22,6 +20,7 @@ import {
   parseGitHubEvent,
   type WorkflowRunPayload,
 } from "./github-event.ts";
+import { probeMonitoring } from "./monitoring-probe.ts";
 import { channelWebhookKey, hasValidNotifyToken, type NotifyPayload, notifySchema } from "./notify.ts";
 import { assertNever, type WorkerEnv, webhookKeyFor } from "./routing.ts";
 import {
@@ -40,7 +39,7 @@ export type { WorkerEnv } from "./routing.ts";
 
 type WorkerHandler = {
   readonly fetch: (request: Request, env: WorkerEnv) => Promise<Response>;
-  readonly scheduled: (_event: ScheduledController, env: WorkerEnv) => Promise<void>;
+  readonly scheduled: (controller: ScheduledController, env: WorkerEnv, context: ExecutionContext) => Promise<void>;
 };
 
 type WebhookRequestParseResult =
@@ -55,10 +54,6 @@ async function handleRequest(request: Request, env: WorkerEnv): Promise<Response
       status: 405,
       headers: { Allow: "POST" },
     });
-  }
-
-  if (["/deployment-notify", "/deployment-heartbeat", "/grafana-notify"].includes(new URL(request.url).pathname)) {
-    return handleDeployment(request, env);
   }
 
   // GitHub Webhook 과 다른 자격으로 들어오므로 서명 검증보다 앞에서 갈라낸다.
@@ -515,5 +510,6 @@ async function handleNotify(request: Request, env: WorkerEnv): Promise<Response>
 
 export default {
   fetch: handleRequest,
-  scheduled: (_event, env) => checkDeploymentHeartbeat(env),
+  // wrangler.toml 의 cron 이 5분마다 부른다.
+  scheduled: async (_controller, env) => probeMonitoring(env),
 } satisfies WorkerHandler;
