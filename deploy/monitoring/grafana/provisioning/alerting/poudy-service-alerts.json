@@ -172,6 +172,88 @@
           "notification_settings": {
             "receiver": "Discord Production"
           }
+        },
+        {
+          "uid": "poudy-tls-cert-expiry",
+          "title": "Poudy TLS Certificate Expiring",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "editorMode": "code",
+                "expr": "min by (environment) ((probe_ssl_earliest_cert_expiry{job=\"poudy_public_endpoints\"} - time()) / 86400)",
+                "instant": true,
+                "intervalMs": 1000,
+                "legendFormat": "__auto",
+                "maxDataPoints": 43200,
+                "range": false,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "queryType": "expression",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "params": [
+                        21
+                      ],
+                      "type": "lt"
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "C"
+                      ]
+                    },
+                    "reducer": {
+                      "params": [],
+                      "type": "last"
+                    },
+                    "type": "query"
+                  }
+                ],
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "expression": "A",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "refId": "C",
+                "type": "threshold"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "1h",
+          "annotations": {
+            "description": "공개 HTTPS probe가 본 인증서가 21일 안에 만료됩니다. 갱신 타이머는 만료 30일 전부터 갱신하므로 9일 넘게 갱신이 실패한 상태입니다. 프론트 호스트의 인증서 갱신 타이머 로그를 확인하세요.",
+            "summary": "{{ $labels.environment }} TLS 인증서 만료가 21일 안으로 다가왔습니다."
+          },
+          "labels": {
+            "severity": "warning"
+          },
+          "isPaused": false,
+          "notification_settings": {
+            "receiver": "Discord Production"
+          }
         }
       ]
     },
