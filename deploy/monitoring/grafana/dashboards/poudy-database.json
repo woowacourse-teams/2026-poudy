@@ -434,7 +434,7 @@
         {
           "refId": "A",
           "editorMode": "code",
-          "expr": "node_systemd_unit_state{environment=\"$db_host\",service=\"poudy-database\",job=\"integrations/unix\",name=\"postgresql.service\",state=\"active\"}",
+          "expr": "pg_up{environment=\"$db_host\",service=\"poudy-database\"}",
           "legendFormat": "active"
         }
       ],

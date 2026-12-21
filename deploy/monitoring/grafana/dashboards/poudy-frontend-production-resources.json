@@ -215,7 +215,7 @@
         {
           "refId": "A",
           "editorMode": "code",
-          "expr": "node_systemd_unit_state{environment=\"prod\",service=\"poudy-frontend\",job=\"integrations/unix\",name=\"poudy-frontend.service\",state=\"active\"}",
+          "expr": "clamp_max(sum(namedprocess_namegroup_num_procs{environment=\"prod\",service=\"poudy-frontend\",groupname=\"poudy-frontend\"}), 1) or vector(0)",
           "legendFormat": "{{name}}"
         }
       ],
@@ -289,7 +289,7 @@
         {
           "refId": "A",
           "editorMode": "code",
-          "expr": "node_systemd_unit_state{environment=\"prod\",service=\"poudy-frontend\",job=\"integrations/unix\",name=\"nginx.service\",state=\"active\"}",
+          "expr": "clamp_max(sum(namedprocess_namegroup_num_procs{environment=\"prod\",service=\"poudy-frontend\",groupname=\"nginx\"}), 1) or vector(0)",
           "legendFormat": "{{name}}"
         }
       ],
