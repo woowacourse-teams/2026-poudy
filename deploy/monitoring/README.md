@@ -14,6 +14,9 @@
   들어오는 포트를 열지 않습니다.
 - 알림: Grafana 경보는 Discord 운영 채널로 보냅니다. 배포 결과는 GitHub Actions가 Discord Worker로
   보냅니다.
+- 모니터링 서버 감시: 모니터링 서버가 죽으면 Grafana 경보도 함께 멈춥니다. 그래서 AWS 밖의
+  Discord Worker가 5분마다 `monitoring.poudy.site/api/health`를 확인하고, 10분 넘게 응답이 없으면
+  Discord 운영 채널에 알립니다([Discord Worker](../../infra/discord-worker/README.md#모니터링-서버-감시)).
 - 보존 기간: Prometheus 15일, Loki 7일(168h, 모니터링 서버 로컬 디스크), Tempo 24시간.
 
 ## 결정

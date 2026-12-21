@@ -263,6 +263,18 @@ curl --fail --silent --show-error \
 - 이 워크플로의 일반 `workflow_run` 알림은 보내지 않습니다(`routing.ts`의 `deployWorkflowPath`).
   배포 결과 알림과 같은 배포가 두 번 뜨지 않게 하려는 것입니다.
 
+## 모니터링 서버 감시
+
+서비스 장애 알림은 모두 모니터링 서버의 Grafana가 보냅니다. 그 서버가 죽으면 알림도 멈춰서, 장애가
+없는 것처럼 보입니다. 그래서 AWS 밖에서 도는 이 Worker가 Grafana를 직접 확인합니다
+(`src/monitoring-probe.ts`).
+
+- `wrangler.toml`의 cron이 5분마다 `https://monitoring.poudy.site/api/health`를 부릅니다.
+- 10분 넘게 계속 실패하면 운영 채널에 `🚨 모니터링 서버 응답 없음`을 한 번 보냅니다. 다시 응답하면
+  `✅ 모니터링 서버 회복`을 보냅니다. 10분 안에 돌아온 끊김은 알리지 않습니다.
+- KV에는 상태가 바뀔 때만 씁니다(`ops:monitoring-down`). 정상일 때는 쓰지 않습니다.
+- 공개 상태 확인 주소만 부르므로 시크릿이 필요 없습니다.
+
 ## GitHub Webhook 설정
 
 GitHub 저장소의 `Settings > Webhooks > Add webhook`에서 아래와 같이 등록합니다.

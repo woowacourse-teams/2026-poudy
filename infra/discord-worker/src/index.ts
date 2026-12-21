@@ -20,6 +20,7 @@ import {
   parseGitHubEvent,
   type WorkflowRunPayload,
 } from "./github-event.ts";
+import { probeMonitoring } from "./monitoring-probe.ts";
 import { channelWebhookKey, hasValidNotifyToken, type NotifyPayload, notifySchema } from "./notify.ts";
 import { assertNever, type WorkerEnv, webhookKeyFor } from "./routing.ts";
 import {
@@ -38,6 +39,7 @@ export type { WorkerEnv } from "./routing.ts";
 
 type WorkerHandler = {
   readonly fetch: (request: Request, env: WorkerEnv) => Promise<Response>;
+  readonly scheduled: (controller: ScheduledController, env: WorkerEnv, context: ExecutionContext) => Promise<void>;
 };
 
 type WebhookRequestParseResult =
@@ -508,4 +510,6 @@ async function handleNotify(request: Request, env: WorkerEnv): Promise<Response>
 
 export default {
   fetch: handleRequest,
+  // wrangler.toml 의 cron 이 5분마다 부른다.
+  scheduled: async (_controller, env) => probeMonitoring(env),
 } satisfies WorkerHandler;
