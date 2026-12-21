@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      LASTMOD_SCREENS: home about search category brand curation product ingredient
+      LASTMOD_SCREENS: home about category brand curation product ingredient
 
     steps:
       - uses: actions/checkout@v7
@@ -83,7 +83,6 @@ jobs:
             case "$1" in
               home) echo '^client/(app/page\.tsx|components/home/)' ;;
               about) echo '^client/(app/about/|components/about/)' ;;
-              search) echo '^client/(app/search/|components/search/)' ;;
               category) echo '^client/app/categories/' ;;
               brand) echo '^client/app/brands/' ;;
               curation) echo '^client/(app/curations/|components/curation/)' ;;

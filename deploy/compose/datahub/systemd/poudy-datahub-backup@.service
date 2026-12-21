@@ -1,0 +1,17 @@
+[Unit]
+Description=Poudy Data Hub backup lifecycle (%i)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+StartLimitIntervalSec=4h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/poudy/repo/deploy/compose/datahub
+# 떠 있는 Data Hub 컨테이너 안에서 실행한다. 사용 중인 백업 파일을 건너뛰는 검사가
+# /proc 을 읽으므로 API 와 같은 PID 네임스페이스여야 한다.
+ExecStart=/usr/bin/docker compose exec -T datahub python scripts/maintain_hub_backups.py %i --db /var/lib/poudy-datahub/poudy-data-hub.sqlite3
+TimeoutStartSec=45min
+Restart=on-failure
+RestartSec=15min

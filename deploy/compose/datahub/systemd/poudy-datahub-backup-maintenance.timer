@@ -1,0 +1,10 @@
+[Unit]
+Description=Compress and retain Poudy Data Hub backups every six hours
+
+[Timer]
+OnActiveSec=6h
+OnUnitActiveSec=6h
+Unit=poudy-datahub-backup@maintain.service
+
+[Install]
+WantedBy=timers.target

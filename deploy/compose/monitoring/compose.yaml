@@ -27,10 +27,12 @@ services:
       - "127.0.0.1:${POUDY_GRAFANA_LOCAL_PORT:-3000}:3000"
     secrets:
       - grafana_password
+      - discord_production_webhook
     volumes:
       - grafana-data:/var/lib/grafana
       - ../../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ../../monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../../monitoring/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
       - ../../monitoring/grafana/dashboards:/var/lib/grafana/dashboards/poudy:ro
 
   blackbox-exporter:
@@ -107,6 +109,9 @@ services:
 secrets:
   grafana_password:
     file: ${POUDY_GRAFANA_PASSWORD_FILE:-.env.grafana-password}
+  # Discord webhook URL used by the "Discord Production" contact point.
+  discord_production_webhook:
+    file: ${POUDY_DISCORD_WEBHOOK_FILE:-.env.discord-webhook}
 
 volumes:
   prometheus-config:

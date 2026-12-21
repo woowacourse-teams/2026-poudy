@@ -90,17 +90,22 @@ describe("색인 메타데이터", () => {
     expect(brandsMetadata.alternates?.canonical).toBe("/brands");
   });
 
-  it("사이트링크 후보는 고유 제목·설명·canonical 을 가지고 색인을 허용한다", () => {
+  it("검색 화면은 고유 제목·설명·canonical 을 가지되 색인하지 않는다", () => {
     expect(productSearchMetadata).toMatchObject({
       title: "제품 검색",
       description: "제품명이나 브랜드로 화장품과 전성분 정보를 찾아보세요.",
       alternates: { canonical: "/search/products" },
+      robots: { index: false, follow: true },
     });
     expect(ingredientSearchMetadata).toMatchObject({
       title: "성분 검색",
       description: "포함하거나 제외할 성분을 골라 조건에 맞는 화장품을 찾아보세요.",
       alternates: { canonical: "/search/ingredients" },
+      robots: { index: false, follow: true },
     });
+  });
+
+  it("사이트링크 후보는 고유 제목·설명·canonical 을 가지고 색인을 허용한다", () => {
     expect(categoriesMetadata).toMatchObject({
       title: "카테고리",
       description: "카테고리별 화장품과 전성분 정보를 확인해 보세요.",
@@ -112,8 +117,6 @@ describe("색인 메타데이터", () => {
       alternates: { canonical: "/brands" },
     });
 
-    expect(productSearchMetadata.robots).toBeUndefined();
-    expect(ingredientSearchMetadata.robots).toBeUndefined();
     expect(categoriesMetadata.robots).toBeUndefined();
   });
 

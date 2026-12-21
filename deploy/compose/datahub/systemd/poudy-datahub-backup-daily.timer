@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Poudy Data Hub offsite backup at 03:15 KST
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Seoul
+Persistent=true
+Unit=poudy-datahub-backup@daily.service
+
+[Install]
+WantedBy=timers.target

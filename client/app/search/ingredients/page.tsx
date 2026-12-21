@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: "성분 검색",
   description: "포함하거나 제외할 성분을 골라 조건에 맞는 화장품을 찾아보세요.",
   alternates: { canonical: "/search/ingredients" },
+  robots: { index: false, follow: true },
 };
 
 // 조건은 클라이언트가 읽으므로 서버가 그리는 것은 조건 없는 모양 하나뿐이다.

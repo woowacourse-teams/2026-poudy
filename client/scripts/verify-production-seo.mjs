@@ -56,13 +56,17 @@ const checkRobots = async () => {
     .forEach((path) => fail(`robots.txt 가 ${path} 수집을 허용합니다.`));
 };
 
-const checkCrawlableListIsNoindex = async () => {
-  const path = CRAWL_CASES.allowed.find((candidate) => candidate.startsWith("/products?"));
-  const { status, text } = await get(path);
-  if (status !== 200) fail(`${path} 응답 ${status}, 기대 200`);
-  if (!robotsMetaOf(text).some((content) => content.includes("noindex")))
-    fail(`${path} 에 noindex 가 없습니다. 수집만 열고 색인은 막아야 합니다.`);
-};
+const checkSearchIsNoindex = () =>
+  Promise.all(
+    CRAWL_CASES.allowed
+      .filter((path) => path.startsWith("/search/"))
+      .map(async (path) => {
+        const { status, text } = await get(path);
+        if (status !== 200) fail(`${path} 응답 ${status}, 기대 200`);
+        if (!robotsMetaOf(text).some((content) => content.includes("noindex")))
+          fail(`${path} 에 noindex 가 없습니다. 수집만 열고 색인은 막아야 합니다.`);
+      }),
+  );
 
 const checkSitemapPage = async (loc) => {
   const { pathname, search } = new URL(loc);
@@ -106,7 +110,7 @@ const checkSitemaps = async () => {
 
 await checkMissingDetails();
 await checkRobots();
-await checkCrawlableListIsNoindex();
+await checkSearchIsNoindex();
 await checkSitemaps();
 
 if (failures.length > 0) {

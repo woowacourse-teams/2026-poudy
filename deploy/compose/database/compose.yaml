@@ -4,6 +4,27 @@ services:
   postgres:
     image: ${POUDY_POSTGRES_IMAGE:-postgres:18.6}
     restart: unless-stopped
+    # The official image enables JIT. Product search functions exceed the backend statement timeout with it.
+    # Server logs go to files under /var/log/postgresql on the host, as on the previous EC2,
+    # so that the host Alloy reads them. PostgreSQL keeps one file per weekday and truncates
+    # it a week later. The directory is created for the postgres user before the server starts.
+    entrypoint: ["sh", "-c", "install -d -o postgres -g postgres -m 0750 /var/log/postgresql && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command:
+      - postgres
+      - -c
+      - jit=off
+      - -c
+      - logging_collector=on
+      - -c
+      - log_directory=/var/log/postgresql
+      - -c
+      - log_filename=postgresql-%a.log
+      - -c
+      - log_truncate_on_rotation=on
+      - -c
+      - log_rotation_age=1d
+      - -c
+      - log_rotation_size=0
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -15,6 +36,7 @@ services:
       - postgres_password
     volumes:
       - pgdata:/var/lib/postgresql
+      - ${POUDY_DB_LOG_DIR:-/var/log/postgresql}:/var/log/postgresql
     stop_grace_period: 60s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
