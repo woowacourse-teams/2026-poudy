@@ -26,10 +26,9 @@ const SIZE_CLASS: Readonly<Record<ProductImageSize, string>> = {
  * S3 의 제품 그림은 `{이름}.webp` 옆에 긴 변을 칸 크기에 맞춘 `{이름}_{칸}.webp` 를 함께 둔다.
  * 칸은 화면이 그리는 크기(40~184px)를 4배 화면까지 덮도록 정했다. 칸이 바뀌면 S3 의 사본도
  * 같이 만들어야 하므로 여기만 고치지 않는다.
- * 버킷은 계정 이전(#1342)으로 poudy-storage 로 옮겼다. 이전 주소가 남은 데이터를 다 바꿀 때까지 둘 다 받는다.
  */
 const PRODUCT_IMAGE =
-  /^https:\/\/(?:poudy-storage|techcourse-project-2026)\.s3\.ap-northeast-2\.amazonaws\.com\/poudy\/images\/products\/.+\.webp$/;
+  /^https:\/\/poudy-storage\.s3\.ap-northeast-2\.amazonaws\.com\/poudy\/images\/products\/.+\.webp$/;
 const VARIANT_WIDTHS = [128, 192, 288, 384, 576, 768] as const;
 
 const srcSetOf = (src: string): string | undefined => {

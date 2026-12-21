@@ -90,14 +90,28 @@ Spring Web MVC 기반의 모듈형 모놀리스입니다. 기능별 패키지가
 
 ### 인프라
 
-![파우디 인프라 구성도. 서비스 요청, AWS 배포, 관측 데이터와 알림의 전달 경로를 보여 줍니다.](docs/deploy/images/infra-architecture.png)
+```mermaid
+flowchart LR
+    client[웹·앱] --> nginx[Nginx]
+    nginx --> web[Next.js]
+    nginx --> api[Spring Boot]
+    nginx --> hub[Data Hub]
+    api --> db[(PostgreSQL)]
+    hub --> db
+    actions[GitHub Actions] -->|ECR · SSM| hosts[EC2 · Docker Compose]
+    hosts -->|Alloy · 사설망| monitoring[Prometheus · Loki · Tempo]
+    monitoring --> grafana[Grafana]
+    grafana --> discord[Discord]
+    actions --> worker[Discord Worker] --> discord
+    worker -->|5분마다 상태 확인| grafana
+```
 
 - **요청:** 웹과 앱의 HTTPS 요청은 Nginx가 받아 서비스 API는 Spring Boot로, 데이터 팀의 관리 요청은 Data Hub 서버로 보냅니다.
 - **DB:** PostgreSQL은 사설 서브넷의 EC2에 두고 백엔드가 내부 네트워크로 접근합니다. 운영과 스테이징은 DB 서버를 따로 둡니다.
-- **배포:** 배포 대상 브랜치에 변경이 들어오면 CodePipeline이 CodeBuild와 CodeDeploy를 이어 실행합니다. 백엔드를 교체하기 전에 DB 연결과 실행 조건을, 새 버전을 시작한 뒤에 헬스 체크를 확인합니다.
-- **관측:** 각 서버의 Alloy가 지표와 로그를 Cloudflare Access와 Tunnel을 거쳐 모니터링 서버로 보냅니다. 지표는 Prometheus, 로그는 Loki, 스테이징의 요청 트레이스는 Tempo에 모으고 Grafana에서 함께 조회합니다.
-- **알림:** Deploy Collector가 CodeDeploy의 배포 상태와 CloudWatch의 빌드·파이프라인 실패 지표를 읽습니다. 배포 상태와 Grafana 경보는 Cloudflare Workers가 Discord로 보내고, 수집기 하트비트가 끊길 때도 알립니다. CloudWatch 경보는 SNS로 따로 보냅니다.
-- **백업:** PostgreSQL 백업과 Loki 로그를 S3에 보관합니다.
+- **배포:** GitHub Actions가 `dev`는 스테이징에, `main`은 운영에 배포합니다. 백엔드가 정상으로 뜨면 프론트를 빌드하고 배포합니다.
+- **관측:** Alloy가 사설망으로 지표는 Prometheus에, 로그는 Loki에, 스테이징 트레이스는 Tempo에 보냅니다.
+- **알림:** Grafana는 서비스 경보를, Discord Worker는 배포 결과와 Grafana 장애를 Discord로 보냅니다.
+- **백업:** 각 DB 호스트에서 매일 한국 시각 05:00에 PostgreSQL 덤프를 S3에 올립니다.
 
 [서비스 요청과 배포 구조](docs/deploy/architecture.md) · [PostgreSQL 운영 구성](deploy/postgresql-ec2.md) · [모니터링과 알림 경로](deploy/monitoring/README.md)
 
@@ -123,7 +137,7 @@ Spring Web MVC 기반의 모듈형 모놀리스입니다. 기능별 패키지가
 | [`mobile`](mobile/)                             | 웹뷰와 iOS·Android의 상품 링크 공유 연동              | Expo, React Native                       |
 | [`common`](common/)                             | 서버의 OpenAPI 명세에서 생성한 API 타입과 검증 스키마 | TypeScript, Zod                          |
 | [`design-system`](design-system/)               | 웹에서 쓰는 디자인 토큰과 컴포넌트                    | Tailwind CSS, Storybook                  |
-| [`deploy`](deploy/)                             | 배포 설정과 모니터링 구성                             | AWS CodeDeploy, Grafana, Prometheus      |
+| [`deploy`](deploy/)                             | 배포 설정과 모니터링 구성                             | GitHub Actions, Grafana, Prometheus      |
 | [`infra/discord-worker`](infra/discord-worker/) | 배포·모니터링 알림을 Discord로 전달                   | Cloudflare Workers                       |
 
 웹과 API 타입, 디자인 시스템은 루트 pnpm 워크스페이스에 있습니다. 모바일과 Discord Worker는 각각 독립된 워크스페이스에서 의존성을 설치합니다.

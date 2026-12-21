@@ -261,8 +261,19 @@ curl --fail --silent --show-error \
 - 알림은 `✅ 운영 배포 완료`, `❌ 스테이징 배포 실패`처럼 한 줄과 실행 기록 링크만 담습니다.
   어느 단계에서 멈췄는지는 실행 기록에서 봅니다.
 - 이 워크플로의 일반 `workflow_run` 알림은 보내지 않습니다(`routing.ts`의 `deployWorkflowPath`).
-  같은 배포가 두 번 뜨지 않고, 배포가 꺼져 있을 때(`POUDY_AWS_DEPLOY`가 `true`가 아님) 매 머지마다
-  `건너뜀`이 쌓이지 않게 하려는 것입니다.
+  배포 결과 알림과 같은 배포가 두 번 뜨지 않게 하려는 것입니다.
+
+## 모니터링 서버 감시
+
+서비스 장애 알림은 모두 모니터링 서버의 Grafana가 보냅니다. 그 서버가 죽으면 알림도 멈춰서, 장애가
+없는 것처럼 보입니다. 그래서 AWS 밖에서 도는 이 Worker가 Grafana를 직접 확인합니다
+(`src/monitoring-probe.ts`).
+
+- `wrangler.toml`의 cron이 5분마다 `https://monitoring.poudy.site/api/health`를 부릅니다.
+- 10분 넘게 계속 실패하면 운영 채널에 `🚨 모니터링 서버 응답 없음`을 한 번 보냅니다. 다시 응답하면
+  `✅ 모니터링 서버 회복`을 보냅니다. 10분 안에 돌아온 끊김은 알리지 않습니다.
+- KV에는 상태가 바뀔 때만 씁니다(`ops:monitoring-down`). 정상일 때는 쓰지 않습니다.
+- 공개 상태 확인 주소만 부르므로 시크릿이 필요 없습니다.
 
 ## GitHub Webhook 설정
 
@@ -378,40 +389,3 @@ pnpm run deploy:dry-run
 
 `pnpm run check`는 타입 검사와 Biome 린트를 함께 실행합니다. 포매팅만 자동으로 고치려면
 `pnpm run format`을 실행합니다.
-
-
-## AWS 배포 알림과 외부 생존 확인
-
-`POST /deployment-notify`는 Monitoring EC2 수집기가 보낸 CodeDeploy 결과를 받습니다.
-기존 `/notify`와 SEO 알림은 그대로 사용합니다. 배포 경로는 별도
-`DEPLOY_NOTIFY_TOKEN` Bearer 인증을 사용하며 이 값은 GitHub Secret과 Monitoring의
-root 전용 환경 파일에만 둡니다. 배포 워크플로가 Worker secret으로 전달합니다.
-
-수신 필드는 `kind=deployment-status`, `eventId=배포ID:상태`, `deploymentId`,
-`group`, `status`, `timestamp`입니다. `errorCode`, 검증된 `rollbackOf`, `test`는 선택입니다.
-네 팀 배포 그룹만 허용하고 그룹에서 production/staging 채널을 결정합니다.
-Discord 전송 성공 후 이벤트 ID를 기존 KV의 `ops:delivery:` 키로 7일 보존합니다.
-429와 전송 실패는 성공으로 응답하지 않아 수집기가 재시도할 수 있습니다.
-KV 조회·기록은 원자적이지 않으므로 응답 유실과 동시 요청의 중복 가능성은 남습니다.
-
-`POST /deployment-heartbeat`는 같은 인증으로 5분마다 수집 정상 상태를 받습니다.
-KV에는 마지막 기록에서 9분이 지났을 때만 쓰므로 10~12분 간격으로 기록합니다.
-Worker Cron은 5분마다 확인하고 기록이 20분 이상 없으면 운영 채널로 경고합니다.
-최초 heartbeat 전에는 경보를 보내지 않으며, 수신 재개 시 연결 회복만 알립니다.
-경보는 `ops:stale`을 먼저 기록한 뒤 보내므로, 이 쓰기가 실패하면 경보를 보내지 않습니다.
-다만 KV 한도에 걸린 날에는 heartbeat만 실패하고 이 쓰기는 성공한 사례가 있어, 수집기가
-정상이어도 경보가 한 번 나갈 수 있습니다.
-이는 애플리케이션 복구나 전체 릴리스 성공 알림이 아닙니다.
-기존 PR 상태와 구분된 KV 키를 사용하며 heartbeat 기록은 하루 약 144회입니다.
-
-운영 설치와 한계는 `deploy/monitoring/README.md`의 배포 관측 절차를 따릅니다.
-
-
-`POST /grafana-notify`는 같은 배포 전용 인증으로 Grafana 기본 webhook payload를 받습니다.
-`source=deployment-observer`인 규칙만 허용하고 환경 라벨로 채널을 결정합니다.
-동일 fingerprint와 시작 시각은 5분간 중복을 억제합니다. resolved는 배포 복구 알림으로
-전달하지 않습니다. 기존 Grafana 연락처를 교체하지 않고 배포 전용 연락처 두 개만 사용합니다.
-Grafana의 전송 결과는 Monitoring의 `configure.py receipts`로 확인합니다.
-
-배포 CI가 Zod 취약점 검사로 중단되어 Worker 범위의 Zod를 4.6.7로 갱신했습니다.
-기존 GitHub와 SEO 동작은 기존 CI 검사로 확인하며 배포 secret 부재 시 실제 배포를 중단합니다.

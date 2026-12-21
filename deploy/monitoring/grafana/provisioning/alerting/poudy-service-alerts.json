@@ -498,7 +498,7 @@
           "for": "3m",
           "annotations": {
             "description": "1시간 전에는 메트릭을 보내던 서버가 3분 이상 메트릭을 보내지 않습니다. 이 동안 CPU/메모리/디스크 알림은 판단 불가 상태입니다.",
-            "summary": "{{ $labels.instance }} 메트릭 수집 끊김 — Tunnel(metrics-write) 또는 서버 수집기(Alloy)를 확인하세요"
+            "summary": "{{ $labels.instance }} 메트릭 수집 끊김 — 호스트의 Alloy와 Prometheus 사설망 연결을 확인하세요"
           },
           "labels": {
             "severity": "warning"

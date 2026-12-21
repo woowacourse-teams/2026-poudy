@@ -41,7 +41,7 @@
       "id": 1,
       "type": "stat",
       "title": "Backend Service State",
-      "description": "Staging backend systemd unit active state (1 = running).",
+      "description": "Staging backend process presence (1 = running).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

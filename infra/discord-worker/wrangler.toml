@@ -13,5 +13,7 @@ id = "da560f0fc4ef4899a55d184a9fea7f3b"
 [observability]
 enabled = true
 
+
+# 모니터링 서버(Grafana)가 살아 있는지 5분마다 밖에서 확인한다. src/monitoring-probe.ts
 [triggers]
 crons = ["*/5 * * * *"]

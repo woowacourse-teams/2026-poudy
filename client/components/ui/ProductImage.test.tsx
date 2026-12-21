@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { PRODUCT_PLACEHOLDER, ProductImage } from "./ProductImage";
 
 const S3_PRODUCT =
-  "https://techcourse-project-2026.s3.ap-northeast-2.amazonaws.com/poudy/images/products/%E1%84%90%E1%85%A9%E1%84%82%E1%85%A5.webp";
+  "https://poudy-storage.s3.ap-northeast-2.amazonaws.com/poudy/images/products/%E1%84%90%E1%85%A9%E1%84%82%E1%85%A5.webp";
 const variant = (width: number) => S3_PRODUCT.replace(/\.webp$/, `_${width}.webp`);
 
 const image = () => document.querySelector("img") as HTMLImageElement;
@@ -21,17 +21,6 @@ describe("제품 그림", () => {
     );
     expect(image()).toHaveAttribute("sizes", "64px");
     expect(image()).toHaveAttribute("src", S3_PRODUCT);
-  });
-
-  it("계정 이전 뒤 버킷의 제품 그림도 칸별 사본을 srcset 으로 낸다", () => {
-    const moved = S3_PRODUCT.replace("techcourse-project-2026", "poudy-storage");
-    render(<ProductImage src={moved} alt="" size={64} />);
-
-    expect(image().getAttribute("srcset")).toBe(
-      [128, 192, 288, 384, 576, 768]
-        .map((width) => `${moved.replace(/\.webp$/, `_${width}.webp`)} ${width}w`)
-        .join(", "),
-    );
   });
 
   it("S3 제품 그림이 아니면 사본 없이 주소를 그대로 쓴다", () => {

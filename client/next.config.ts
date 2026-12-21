@@ -42,12 +42,6 @@ const nextConfig: NextConfig = {
         hostname: "poudy-storage.s3.ap-northeast-2.amazonaws.com",
         pathname: "/poudy/**",
       },
-      // 계정 이전(#1342) 전 버킷. 저장된 이미지 주소를 모두 새 버킷으로 바꾼 뒤 뺀다.
-      {
-        protocol: "https",
-        hostname: "techcourse-project-2026.s3.ap-northeast-2.amazonaws.com",
-        pathname: "/poudy/**",
-      },
     ],
   },
 

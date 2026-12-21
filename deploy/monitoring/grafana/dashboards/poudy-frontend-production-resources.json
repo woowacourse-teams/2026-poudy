@@ -200,7 +200,7 @@
       "id": 4,
       "type": "stat",
       "title": "Next.js Service State",
-      "description": "Production Next.js systemd unit (1 = active).",
+      "description": "Production Next.js process presence (1 = running).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -274,7 +274,7 @@
       "id": 5,
       "type": "stat",
       "title": "Nginx Service State",
-      "description": "Production Nginx systemd unit (1 = active).",
+      "description": "Production Nginx process presence (1 = running).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
