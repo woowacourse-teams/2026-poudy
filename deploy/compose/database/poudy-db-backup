@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Dump the running PostgreSQL database, check the archive and upload it to S3.
+set -Eeuo pipefail
+cd /opt/poudy/repo/deploy/compose/database
+
+postgres=(docker compose exec -T postgres)
+db=$("${postgres[@]}" printenv POSTGRES_DB)
+user=$("${postgres[@]}" printenv POSTGRES_USER)
+: "${db:?POSTGRES_DB is empty}" "${user:?POSTGRES_USER is empty}"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+key="${db}-${stamp}.dump"
+
+dir=/var/backups/poudy
+install -d -m 0700 "$dir"
+file=$(mktemp "$dir/backup.XXXXXXXX")
+trap 'rm -f -- "$file"' EXIT
+
+"${postgres[@]}" pg_dump -U "$user" -Fc -d "$db" > "$file"
+"${postgres[@]}" pg_restore --list < "$file" > /dev/null
+aws s3 cp "$file" "s3://poudy-storage/poudy/backup/$key" --region ap-northeast-2 --only-show-errors
+echo "uploaded $key"

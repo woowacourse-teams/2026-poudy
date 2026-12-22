@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Poudy database backup at 05:00 KST
+
+[Timer]
+OnCalendar=*-*-* 20:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
