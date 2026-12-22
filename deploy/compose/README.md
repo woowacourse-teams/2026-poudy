@@ -43,7 +43,7 @@ docker compose ps
 ```
 
 - **DB와 백엔드**. PostgreSQL 18의 데이터는 `pgdata`, 백엔드 로그인 세션은 `sessions` 볼륨에 저장합니다. 새 PostgreSQL은 빈 DB와 초기 관리자만 준비합니다. 서비스 계정·권한과 운영 데이터는 복원 단계에서 준비합니다. 공식 이미지는 JIT가 켜져 있어 제품 검색 함수가 백엔드의 쿼리 제한 시간을 넘으므로, Compose에서 `jit=off`로 시작합니다. 명령행 설정이라 `ALTER SYSTEM`으로 바꿔도 적용되지 않습니다. 기본 DB 연결은 사설망 TCP를 사용합니다. JDBC에 `sslmode=require`를 쓸 환경에서는 PostgreSQL에 TLS 인증서와 설정도 적용합니다. Actuator는 백엔드에서만 `http://127.0.0.1:8081/actuator/health`로 접근할 수 있습니다.
-- **프론트**. HTTP로 먼저 `/nginx-health`, `/categories`, `/api/categories`를 확인합니다. Next.js의 런타임 API는 기존과 같이 Nginx의 로컬 전용 포트 `8081`을 사용합니다. HTTPS를 켜려면 `letsencrypt` 볼륨에 기존 Nginx 템플릿이 사용하는 인증서와 키를 준비하고 `POUDY_NGINX_TLS=true`로 설정합니다. Certbot 서비스는 `certificate` 프로필로 필요할 때 실행할 수 있습니다. Storybook 도메인까지 인증서에 포함하면 HTTPS로 제공합니다. Data Hub를 연결할 호스트에서 Hub 인증서를 준비하고 `POUDY_DATAHUB_UPSTREAM`을 지정합니다.
+- **프론트**. HTTP로 먼저 `/nginx-health`, `/categories`, `/api/categories`를 확인합니다. Next.js의 런타임 API는 기존과 같이 Nginx의 로컬 전용 포트 `8081`을 사용합니다. HTTPS를 켜려면 `letsencrypt` 볼륨에 기존 Nginx 템플릿이 사용하는 인증서와 키를 준비하고 `POUDY_NGINX_TLS=true`로 설정합니다. Certbot 서비스는 `certificate` 프로필로 필요할 때 실행할 수 있습니다. Storybook 도메인까지 인증서에 포함하면 HTTPS로 제공합니다. Data Hub를 연결할 호스트에서 Hub 인증서를 준비하고 `POUDY_DATAHUB_UPSTREAM`을 지정합니다. 메모리가 1GiB인 호스트라 Compose에서 Next.js 프로세스에 `MALLOC_ARENA_MAX=2`를 넣어 메모리 할당 영역(arena) 수를 제한합니다. 호스트에는 512MiB 이상의 swap을 따로 만듭니다.
 - **Data Hub**. 실제 SQLite와 관련 파일은 `hub-state` 볼륨에 넣을 자리를 마련했습니다. API는 SQLite 파일이 준비된 뒤 시작합니다. 빈 데이터로 기동만 검증하려면 아래 명령을 테스트 볼륨에서 한 번 실행합니다. 관리자 인증을 확인하려면 신뢰한 Nginx를 거쳐 로그인 화면과 `/api/auth/session`을 확인합니다.
 - **모니터링**. Grafana는 EC2의 `127.0.0.1:3000`에서 확인합니다. Prometheus, Loki, Tempo는 Compose 네트워크에서 요청을 받습니다. Loki 로그는 모니터링 호스트의 로컬 볼륨에 보관합니다. 공개 경로 모니터링은 `POUDY_PROBE_PUBLIC_ENDPOINTS=true`를 설정하고 `docker compose up -d`와 `docker compose restart prometheus`로 반영합니다.
 
@@ -87,7 +87,25 @@ sudo systemctl enable --now poudy-datahub-backup-daily.timer poudy-datahub-backu
 3. 백엔드가 정상으로 뜬 뒤 프론트 이미지를 빌드합니다. Next.js prerender가 그 환경의 공개 API를 부르기 때문입니다. ECR 태그는 덮어쓸 수 없어서 프론트 태그에는 실행 번호를 붙입니다.
 4. 같은 방식으로 프론트 호스트에 배포합니다.
 
-`deploy.sh`는 호스트의 `.env`에서 이미지 태그만 바꾸고 `docker compose up --wait`로 healthcheck를 기다립니다. 정상으로 뜨지 않으면 직전 `.env`로 되돌려 다시 띄우고 실패로 끝나므로 다음 단계는 돌지 않습니다. 백엔드는 배포할 때마다 Parameter Store `/poudy/<환경>/backend/env`에서 `.env.backend`를 새로 받습니다. 호스트는 배포 전에 해당 커밋의 `deploy/compose`, `deploy/monitoring`을 `/opt/poudy/repo`에 받아 둡니다.
+`deploy.sh`는 호스트의 `.env`에서 이미지 태그만 바꾸고 `docker compose up --wait`로 healthcheck를 기다린 뒤, 역할 디렉터리의 `validate.sh`로 배포 뒤 검사를 합니다. 둘 중 하나라도 실패하면 직전 `.env`로 되돌려 다시 띄우고 실패로 끝나므로 다음 단계는 돌지 않습니다. 되돌린 버전도 다시 검사해 결과를 로그에 남기고, 되돌린 버전마저 healthy로 뜨지 않으면 `ROLLBACK FAILED`를 남깁니다. 백엔드는 배포할 때마다 Parameter Store `/poudy/<환경>/backend/env`에서 `.env.backend`를 새로 받습니다. 호스트는 배포 전에 해당 커밋의 `deploy/compose`, `deploy/monitoring`을 `/opt/poudy/repo`에 받아 둡니다.
+
+### 배포 뒤 검사
+
+compose healthcheck는 백엔드 actuator, 프론트 3000 포트, Nginx `/nginx-health`만 봅니다. `validate.sh`는 실제 DB와 호스트에서만 드러나고 롤백으로 고쳐지는 실패만 봅니다.
+
+- 백엔드(`backend/validate.sh`): 백엔드 주소의 `/api/categories`, 제품 검색, 제품·성분 자동완성이 빈 목록이 아닌지 봅니다. 카탈로그 데이터, `search.sql`의 검색 뷰·함수, 검색 타임아웃 문제가 여기서 드러납니다.
+- 프론트(`frontend/validate.sh`): 그 호스트의 Nginx를 거친 `/`, `/api/categories`, 내부 API listener의 `/api/categories`, API에서 고른 제품 하나의 상세 페이지를 봅니다. TLS를 켠 호스트는 `--resolve`로 붙어 인증서도 검증합니다.
+
+저장소 파일로 정해지는 설정은 CI에서 머지 전에 확인합니다. 별칭 도메인 301, ACME 경로, HTTP/2, 내부 listener 바인딩, SSR API 주소는 `deploy/tests/nginx-frontend-routing.test.py`, sitemap 캐시는 `nginx-api-cache.test.py`, 스테이징 sitemap 404와 이미지 최적화 꺼짐은 클라이언트 테스트가 봅니다. 인증서 만료는 배포와 무관하게 생기므로 Grafana `Poudy TLS Certificate Expiring` 경보가 맡습니다.
+
+### 수동 롤백
+
+자동 롤백은 바로 직전 배포 하나로만 돌아갑니다. 그보다 앞 버전이 필요하거나 배포 뒤에 문제를 찾았을 때는 다음 중 하나를 씁니다.
+
+- GitHub Actions에서 돌아가려는 커밋의 성공한 `Deploy` 실행을 "Re-run all jobs" 합니다. 백엔드는 ECR에 남은 그 태그를 그대로 배포하고, 프론트는 그 커밋으로 다시 빌드합니다. `workflow_dispatch`는 브랜치 최신 커밋을 배포하므로 롤백에 쓰지 않습니다.
+- 호스트에서 SSM으로 `bash /opt/poudy/repo/deploy/compose/deploy.sh <역할> <환경> <ECR 태그>`를 실행합니다. 백엔드 태그는 커밋 앞 8자리, 프론트 태그는 `865c19bb-50769223337-1`처럼 ECR에 있는 전체 태그입니다.
+
+ECR은 저장소마다 태그 이미지 20개를 남깁니다. Flyway 마이그레이션은 되돌리지 않으므로, 스키마를 바꾸는 배포는 이전 버전 코드가 새 스키마에서도 돌아가야 롤백할 수 있습니다.
 
 AWS 접근은 액세스 키 없이 GitHub OIDC로 합니다. 새 계정의 `poudy-github-deploy-staging`과 `poudy-github-deploy-production` 역할은 각각 이 저장소의 `dev`, `main` 브랜치에서 실행된 워크플로만 맡을 수 있습니다. 권한은 해당 환경의 ECR 저장소에 이미지 올리기와, `Env`·`Role` 태그가 맞는 프론트·백엔드 호스트에 `AWS-RunShellScript` 실행으로 제한합니다. 호스트 이름은 `poudy-<환경>-<역할>`이고 `Env`, `Role` 태그가 있어야 대상으로 잡힙니다.
 

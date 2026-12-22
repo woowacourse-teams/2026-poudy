@@ -22,9 +22,24 @@
 
 각 DB 호스트의 `poudy-db-backup.timer`가 매일 한국 시각 05:00에 백업을 실행합니다.
 호스트가 꺼져 있을 때 놓친 작업은 다시 시작할 때 실행합니다(`Persistent=true`).
-백업 서비스는 컨테이너에서 `pg_dump -Fc`로 덤프를 만들고 `pg_restore --list`로 목록을 검사합니다.
-`s3://poudy-storage/poudy/backup/`에 업로드한 뒤 로컬 덤프를 지웁니다.
+백업 서비스는 실행 중인 PostgreSQL 컨테이너의 `POSTGRES_USER`와 `POSTGRES_DB`로 접속합니다.
+컨테이너에서 `pg_dump -Fc`로 덤프를 만들고 `pg_restore --list`로 목록을 검사합니다.
+`s3://poudy-storage/poudy/backup/`에 업로드합니다.
+스크립트는 덤프 생성, 목록 검사, 업로드 중 어느 단계에서 실패하더라도 종료할 때 이번 실행에서 만든 임시 파일을 지웁니다.
+업로드에 실패하면 원인을 해결한 뒤 `sudo systemctl start poudy-db-backup.service`로 백업을 다시 실행합니다.
 목록 검사만으로는 복원 여부를 알 수 없으므로 복원 검증에는 격리된 DB를 사용합니다.
+
+스크립트와 타이머는 [`compose/database`](compose/database)에서 관리합니다. DB 호스트는 GitHub Actions
+배포 대상이 아니므로, 새 호스트를 만들거나 파일을 바꾸면 직접 설치합니다.
+호스트에 AWS CLI를 설치하고, EC2 역할에 백업 경로 쓰기 권한을 줍니다.
+
+```bash
+cd /opt/poudy/repo/deploy/compose/database
+sudo install -m 0750 poudy-db-backup /usr/local/sbin/poudy-db-backup
+sudo install -m 0644 systemd/* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now poudy-db-backup.timer
+```
 
 ## 운영 확인
 

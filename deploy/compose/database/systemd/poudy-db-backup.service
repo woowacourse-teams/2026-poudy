@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the Poudy PostgreSQL database to S3
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/poudy-db-backup

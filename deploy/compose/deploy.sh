@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Switch one role on this host to a new image tag. If the containers do not become
-# healthy, put the previous tag back and fail so that the next stage does not run.
+# healthy or the role's validate.sh fails, put the previous tag back and fail so that
+# the next stage does not run.
 # Usage: deploy.sh backend|frontend production|staging TAG
 set -Eeuo pipefail
 
@@ -84,19 +85,32 @@ aws ecr get-login-password | docker login --username AWS --password-stdin "${reg
 "${compose[@]}" config --quiet
 
 echo "Deploying ${role} ${environment}: ${previous_image##*[:@]} -> ${tag}"
+# validate.sh checks what the compose healthchecks cannot: pages, API calls through
+# Nginx, search data and sitemaps. A failure there rolls back like a failed healthcheck.
 if "${compose[@]}" pull --quiet "${services[@]}" \
-    && "${compose[@]}" up -d --wait --wait-timeout 300 "${services[@]}"; then
+    && "${compose[@]}" up -d --wait --wait-timeout 300 "${services[@]}" \
+    && bash validate.sh "${environment}"; then
     "${compose[@]}" ps --format '{{.Service}} {{.Image}} {{.Status}}' "${services[@]}"
     docker image prune --force --filter "until=168h" > /dev/null
     exit 0
 fi
 
-echo "The new containers did not become healthy. Restoring ${previous_image##*:}." >&2
+echo "The new ${role} failed its healthcheck or validation. Restoring ${previous_image##*[:@]}." >&2
 "${compose[@]}" logs --tail 80 "${services[@]}" >&2 || true
 cp .env.previous .env
 if [[ ${role} == backend ]]; then
     cp "${env_file}.previous" "${env_file}"
 fi
-"${compose[@]}" up -d --wait --wait-timeout 300 "${services[@]}"
+"${compose[@]}" up -d --wait --wait-timeout 300 "${services[@]}" || {
+    echo "ROLLBACK FAILED: the previous ${role} did not become healthy either. The host needs a manual fix." >&2
+    "${compose[@]}" ps --all --format '{{.Service}} {{.Image}} {{.Status}}' "${services[@]}" >&2 || true
+    exit 1
+}
 "${compose[@]}" ps --format '{{.Service}} {{.Image}} {{.Status}}' "${services[@]}" >&2
+# Report whether the restored version passes, but the deployment has failed either way.
+if bash validate.sh "${environment}" >&2; then
+    echo "Rolled back to ${previous_image##*[:@]}; it passes validation." >&2
+else
+    echo "Rolled back to ${previous_image##*[:@]}, but it also fails validation. Check the host." >&2
+fi
 exit 1
