@@ -26,6 +26,18 @@
 `s3://poudy-storage/poudy/backup/`에 업로드한 뒤 로컬 덤프를 지웁니다.
 목록 검사만으로는 복원 여부를 알 수 없으므로 복원 검증에는 격리된 DB를 사용합니다.
 
+스크립트와 타이머는 [`compose/database`](compose/database)에서 관리합니다. DB 호스트는 GitHub Actions
+배포 대상이 아니므로, 새 호스트를 만들거나 파일을 바꾸면 직접 설치합니다. 대상 DB 이름은 같은 디렉터리의
+`.env`에 있는 `POSTGRES_DB`에서 읽습니다. 호스트에 AWS CLI를 설치하고, EC2 역할에 백업 경로 쓰기 권한을 줍니다.
+
+```bash
+cd /opt/poudy/repo/deploy/compose/database
+sudo install -m 0750 poudy-db-backup /usr/local/sbin/poudy-db-backup
+sudo install -m 0644 systemd/* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now poudy-db-backup.timer
+```
+
 ## 운영 확인
 
 대상 DB 호스트에서 컨테이너 상태와 마지막 백업 결과를 확인합니다.

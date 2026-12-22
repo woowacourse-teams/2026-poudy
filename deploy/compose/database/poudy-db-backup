@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Dump this host's Poudy database, check the archive, upload it to S3, then delete the local copy.
+set -Eeuo pipefail
+cd /opt/poudy/repo/deploy/compose/database
+db=$(sed -n 's/^POSTGRES_DB=//p' .env)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+dir=/var/backups/poudy; install -d -m 0700 "$dir"
+file="$dir/${db}-${stamp}.dump"
+docker compose exec -T postgres pg_dump -U postgres -Fc -d "$db" > "$file"
+docker compose exec -T postgres pg_restore --list < "$file" > /dev/null
+aws s3 cp "$file" "s3://poudy-storage/poudy/backup/${db}-${stamp}.dump" --region ap-northeast-2 --only-show-errors
+rm -f "$file"
+echo "uploaded ${db}-${stamp}.dump"
