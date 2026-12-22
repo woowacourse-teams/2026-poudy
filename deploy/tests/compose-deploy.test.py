@@ -17,6 +17,10 @@ FAKE_DOCKER = textwrap.dedent("""\
     #!/usr/bin/env bash
     # Records every call. `compose up` fails when the image in .env is listed in FAIL_UP_IMAGES.
     echo "docker $*" >> "$CALLS"
+    # Read the password like the real command, so that the writer never gets SIGPIPE.
+    if [[ $1 == login ]]; then
+        cat > /dev/null
+    fi
     if [[ $1 == compose ]]; then
         for arg in "$@"; do
             if [[ $arg == up ]]; then
