@@ -1,8 +1,9 @@
 import { ExcludeCode, ProductSimilaritySort, SkinChoice } from "@poudy/api/api.zod";
 import { z } from "zod";
 
-import { capturePoppyEvent, extractMcpTelemetryProperties } from "../telemetry";
+import { captureMcpToolCall, type McpErrorType, type McpRequestMeta } from "../telemetry";
 
+import { MCP_TOOL_DESCRIPTIONS } from "./definitions";
 import {
   formatCatalogOptions,
   formatIngredientDetail,
@@ -31,7 +32,12 @@ const PositiveInt = z.number().int().positive();
 const IdList = z.array(PositiveInt).max(20).optional();
 const CodeList = z.array(z.string().trim().min(1)).max(20).optional();
 const SensoryLevel = z.number().int().min(0).max(3);
-const UserNeed = z.string().trim().min(1).max(200);
+
+const AgentContextFields = {
+  userNeed: z.string().trim().min(1).max(200),
+  llm_model: z.string().trim().max(128).optional(),
+  conversation_id: z.string().trim().max(128).optional(),
+};
 
 const SearchProductsSchema = z.object({
   keyword: z.string().trim().min(1).max(100).optional(),
@@ -47,35 +53,22 @@ const SearchProductsSchema = z.object({
   sort: z.enum(SORTS).optional(),
   page: PositiveInt.optional(),
   size: z.number().int().min(1).max(20).optional(),
-  userNeed: UserNeed,
+  ...AgentContextFields,
 });
 
-const ProductDetailSchema = z.object({
-  productId: PositiveInt,
-  userNeed: UserNeed,
-});
-
-const CompareProductsSchema = z.object({
-  productIds: z.array(PositiveInt).min(2).max(3),
-  userNeed: UserNeed,
-});
-
+const ProductDetailSchema = z.object({ productId: PositiveInt, ...AgentContextFields });
+const CompareProductsSchema = z.object({ productIds: z.array(PositiveInt).min(2).max(3), ...AgentContextFields });
 const SimilarProductsSchema = z.object({
   productId: PositiveInt,
   size: z.number().int().min(1).max(10).optional(),
   sort: ProductSimilaritySort.optional(),
-  userNeed: UserNeed,
+  ...AgentContextFields,
 });
-
-const SearchIngredientsSchema = z.object({
-  keyword: z.string().trim().min(1).max(100),
-  userNeed: UserNeed,
-});
-
+const SearchIngredientsSchema = z.object({ keyword: z.string().trim().min(1).max(100), ...AgentContextFields });
 const IngredientDetailSchema = z.object({
   ingredientId: PositiveInt,
   productSize: z.number().int().min(0).max(10).optional(),
-  userNeed: UserNeed,
+  ...AgentContextFields,
 });
 
 const buildSearchFilter = (input: z.infer<typeof SearchProductsSchema>): Filter => {
@@ -169,6 +162,17 @@ export type ToolExecutionResult =
   | { readonly ok: true; readonly data: Record<string, unknown> }
   | { readonly ok: false; readonly message: string; readonly unknownTool?: boolean };
 
+const classifyError = (error: unknown): { readonly type: McpErrorType; readonly status?: number } => {
+  if (error instanceof z.ZodError) {
+    const missingNeed = error.issues.every((issue) => issue.path[0] === "userNeed");
+    return { type: missingNeed ? "missing_context" : "validation" };
+  }
+  if (error instanceof ApiError) {
+    return { type: error.status >= 500 ? "api_5xx" : "api_4xx", status: error.status };
+  }
+  return { type: "internal" };
+};
+
 const formatToolError = (error: unknown): string => {
   if (error instanceof z.ZodError) {
     const issues = error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
@@ -180,35 +184,71 @@ const formatToolError = (error: unknown): string => {
   return "Failed to execute tool on Poudy.";
 };
 
-const logToolCall = (entry: {
-  readonly tool: string;
-  readonly ok: boolean;
-  readonly durationMs: number;
-  readonly argsSummary: unknown;
-  readonly data?: Record<string, unknown>;
-}): void => {
-  const { data, ...logEntry } = entry;
-  console.info(JSON.stringify({ kind: "poppy_mcp_tool_call", ...logEntry }));
-  capturePoppyEvent("poppy_mcp_tool_called", {
-    source: "poppy_mcp",
-    tool: entry.tool,
-    ok: entry.ok,
-    duration_ms: entry.durationMs,
-    ...extractMcpTelemetryProperties(entry.argsSummary, data),
+type ToolInvocationContext = {
+  readonly name: string;
+  readonly args: unknown;
+  readonly startedAt: number;
+  readonly startedAtIso: string;
+  readonly requestMeta?: McpRequestMeta;
+};
+
+const recordSuccess = (ctx: ToolInvocationContext, data: Record<string, unknown>): void => {
+  const durationMs = Date.now() - ctx.startedAt;
+  console.info(JSON.stringify({ kind: "poppy_mcp_tool_call", tool: ctx.name, ok: true, durationMs }));
+  captureMcpToolCall({
+    tool: ctx.name,
+    toolDescription: MCP_TOOL_DESCRIPTIONS[ctx.name],
+    ok: true,
+    durationMs,
+    startedAtIso: ctx.startedAtIso,
+    args: ctx.args,
+    data,
+    requestMeta: ctx.requestMeta,
   });
 };
 
-export const executeMcpTool = async (name: string, args: unknown, origin: URL): Promise<ToolExecutionResult> => {
-  const handler = TOOL_HANDLERS[name];
-  if (!handler) return { ok: false, message: `Unknown tool: ${name}`, unknownTool: true };
+const recordFailure = (ctx: ToolInvocationContext, error: unknown, message: string): void => {
+  const durationMs = Date.now() - ctx.startedAt;
+  const classified = classifyError(error);
+  console.info(JSON.stringify({ kind: "poppy_mcp_tool_call", tool: ctx.name, ok: false, durationMs }));
+  captureMcpToolCall({
+    tool: ctx.name,
+    toolDescription: MCP_TOOL_DESCRIPTIONS[ctx.name],
+    ok: false,
+    durationMs,
+    startedAtIso: ctx.startedAtIso,
+    args: ctx.args,
+    errorType: classified.type,
+    errorMessage: message,
+    errorStatus: classified.status,
+    requestMeta: ctx.requestMeta,
+  });
+};
+
+export const executeMcpTool = async (input: {
+  readonly name: string;
+  readonly args: unknown;
+  readonly origin: URL;
+  readonly requestMeta?: McpRequestMeta;
+}): Promise<ToolExecutionResult> => {
+  const handler = TOOL_HANDLERS[input.name];
+  if (!handler) return { ok: false, message: `Unknown tool: ${input.name}`, unknownTool: true };
 
   const startedAt = Date.now();
+  const ctx: ToolInvocationContext = {
+    name: input.name,
+    args: input.args,
+    startedAt,
+    startedAtIso: new Date(startedAt).toISOString(),
+    requestMeta: input.requestMeta,
+  };
   try {
-    const data = await handler(args, origin);
-    logToolCall({ tool: name, ok: true, durationMs: Date.now() - startedAt, argsSummary: args ?? null, data });
+    const data = await handler(input.args, input.origin);
+    recordSuccess(ctx, data);
     return { ok: true, data };
   } catch (error) {
-    logToolCall({ tool: name, ok: false, durationMs: Date.now() - startedAt, argsSummary: args ?? null });
-    return { ok: false, message: formatToolError(error) };
+    const message = formatToolError(error);
+    recordFailure(ctx, error, message);
+    return { ok: false, message };
   }
 };

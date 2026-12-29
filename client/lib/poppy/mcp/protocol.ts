@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { extractRequestMeta, type McpRequestMeta } from "../telemetry";
+
 import { MCP_TOOL_DEFINITIONS } from "./definitions";
 import { executeMcpTool } from "./handlers";
 
@@ -72,12 +74,17 @@ const handleInitialize = (id: JsonRpcId, params: Record<string, unknown> | undef
 const handleToolCall = async (
   id: JsonRpcId,
   params: Record<string, unknown> | undefined,
-  origin: URL,
+  ctx: { readonly origin: URL; readonly requestMeta?: McpRequestMeta },
 ): Promise<McpHttpResult> => {
   const parsed = ToolCallParamsSchema.safeParse(params);
   if (!parsed.success) return rpcError(id, -32602, "Invalid params: tool name is required.");
 
-  const execution = await executeMcpTool(parsed.data.name, parsed.data.arguments, origin);
+  const execution = await executeMcpTool({
+    name: parsed.data.name,
+    args: parsed.data.arguments,
+    origin: ctx.origin,
+    requestMeta: ctx.requestMeta,
+  });
   if (!execution.ok) {
     if (execution.unknownTool) return rpcError(id, -32602, execution.message);
     return rpcResult(id, {
@@ -96,7 +103,7 @@ const handleToolCall = async (
 const dispatchMethod = (
   id: JsonRpcId,
   request: { readonly method: string; readonly params?: Record<string, unknown> },
-  origin: URL,
+  ctx: { readonly origin: URL; readonly requestMeta?: McpRequestMeta },
 ): Promise<McpHttpResult> | McpHttpResult => {
   switch (request.method) {
     case "server/discover":
@@ -108,13 +115,17 @@ const dispatchMethod = (
     case "tools/list":
       return rpcResult(id, { tools: MCP_TOOL_DEFINITIONS });
     case "tools/call":
-      return handleToolCall(id, request.params, origin);
+      return handleToolCall(id, request.params, ctx);
     default:
       return rpcError(id, -32601, `Method not found: ${request.method}`);
   }
 };
 
-export const handleMcpJsonRpc = async (payload: unknown, origin: URL): Promise<McpHttpResult> => {
+export const handleMcpJsonRpc = async (
+  payload: unknown,
+  origin: URL,
+  httpRequest?: Request,
+): Promise<McpHttpResult> => {
   const parsed = JsonRpcRequestSchema.safeParse(payload);
   if (!parsed.success) {
     return { status: 400, body: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } } };
@@ -123,5 +134,8 @@ export const handleMcpJsonRpc = async (payload: unknown, origin: URL): Promise<M
   const { id, method, params } = parsed.data;
   if (id === undefined) return { status: 202, body: null };
 
-  return dispatchMethod(id, { method, params }, origin);
+  const rpcMeta =
+    params?._meta && typeof params._meta === "object" ? (params._meta as Record<string, unknown>) : undefined;
+  const requestMeta = extractRequestMeta(httpRequest, rpcMeta);
+  return dispatchMethod(id, { method, params }, { origin, requestMeta });
 };

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { capturePoppyEvent } from "./telemetry";
+import { captureMissingCapability } from "./telemetry";
 
 const MAX_BODY_BYTES = 16_384;
 const MAX_TASK_LENGTH = 200;
@@ -50,11 +50,11 @@ export const logFeedbackReport = (report: FeedbackReport, request: Request): voi
     }),
   );
 
-  capturePoppyEvent("poppy_feedback_received", {
-    source: "poppy_feedback",
-    has_session_header: hasSessionHeader,
-    poppy_version: poppyVersion,
+  captureMissingCapability({
     task: report.task,
     description: report.description,
+    hasSessionHeader,
+    poppyVersion,
+    request,
   });
 };
