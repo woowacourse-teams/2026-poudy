@@ -131,7 +131,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
       jsonrpc: "2.0",
       id: 5,
       method: "tools/call",
-      params: { name: "compare_products", arguments: { productIds: [1, 2] } },
+      params: { name: "compare_products", arguments: { productIds: [1, 2], userNeed: "수분 크림 2종 성분 비교" } },
     });
     const body = await res.json();
     const data = body.result.structuredContent;
@@ -168,6 +168,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
           excludeCodes: ["FRAGRANCE_ALLERGENS"],
           moistureLevel: [0.5, 1.5, 2.5],
           oilLevel: [0, 0.5],
+          userNeed: "지성 민감 피부 무향 가벼운 수분 제품 탐색",
         },
       },
     });
@@ -207,7 +208,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
       jsonrpc: "2.0",
       id: 10,
       method: "tools/call",
-      params: { name: "search_ingredients", arguments: { keyword: "히알루론산" } },
+      params: { name: "search_ingredients", arguments: { keyword: "히알루론산", userNeed: "속건조 보습 성분 조회" } },
     });
     const data = (await res.json()).result.structuredContent;
 
@@ -269,7 +270,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
       jsonrpc: "2.0",
       id: 6,
       method: "tools/call",
-      params: { name: "find_similar_products", arguments: { productId: 1, size: 5 } },
+      params: { name: "find_similar_products", arguments: { productId: 1, size: 5, userNeed: "저렴한 대체품 찾기" } },
     });
     const data = (await res.json()).result.structuredContent;
 
@@ -284,9 +285,25 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
       jsonrpc: "2.0",
       id: 7,
       method: "tools/call",
-      params: { name: "compare_products", arguments: { productIds: [1] } },
+      params: { name: "compare_products", arguments: { productIds: [1], userNeed: "비교 테스트" } },
     });
     expect((await badArgs.json()).result.isError).toBe(true);
+
+    const missingNeed = await postRpc({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: { name: "search_products", arguments: { keyword: "토너" } },
+    });
+    expect((await missingNeed.json()).result.isError).toBe(true);
+
+    const overlongNeed = await postRpc({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: { name: "search_products", arguments: { userNeed: "x".repeat(201) } },
+    });
+    expect((await overlongNeed.json()).result.isError).toBe(true);
 
     const unknownTool = await postRpc({
       jsonrpc: "2.0",
