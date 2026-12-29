@@ -350,9 +350,9 @@ class ProductQueryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(doubles = {0, 0.5, 2.5, 3})
-    @DisplayName("0부터 3까지 0.5 단위의 수분감·유분감 필터를 받는다")
-    void acceptsHalfStepLevels(double level) {
+    @ValueSource(doubles = {0, 1, 2, 3})
+    @DisplayName("0부터 3까지 정수인 수분감·유분감 필터를 받는다")
+    void acceptsIntegerLevels(double level) {
         ProductQuery query = new ProductQuery(
             null,
             null,
@@ -373,8 +373,8 @@ class ProductQueryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(doubles = {-0.5, 1.2, 2.25, 3.5})
-    @DisplayName("0.5 단위가 아니거나 0부터 3까지가 아닌 수분감·유분감 필터는 거부한다")
+    @ValueSource(doubles = {-1, 0.5, 1.2, 2.5, 4})
+    @DisplayName("정수가 아니거나 0부터 3까지가 아닌 수분감·유분감 필터는 거부한다")
     void rejectsInvalidLevels(double level) {
         assertThatThrownBy(
             () -> new ProductQuery(

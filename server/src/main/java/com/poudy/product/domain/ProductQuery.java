@@ -10,7 +10,7 @@ import java.util.stream.Stream;
 public final class ProductQuery {
 
     private static final double MAX_LEVEL = 3;
-    private static final double LEVEL_STEP = 0.5;
+    private static final double LEVEL_STEP = 1;
 
     private final String keyword;
     private final List<Long> categoryIds;
