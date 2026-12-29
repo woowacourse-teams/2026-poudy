@@ -145,6 +145,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
     ]);
     expect(data.products[1].uniqueIngredients.map((i: { koreanName: string }) => i.koreanName)).toEqual(["판테놀"]);
     expect(data.products[0].url).toBe("https://poudy.site/products/1");
+    expect(data.products[0].marks).toEqual(["비건"]);
     expect(data.products[0].moistureLabel).toBe("높음");
     expect(data.products[0].oilLabel).toBe("낮음");
   });
@@ -168,7 +169,8 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
           excludeCodes: ["FRAGRANCE_ALLERGENS"],
           moistureLevel: [1, 2, 3],
           oilLevel: [0, 1],
-          userNeed: "지성 민감 피부 무향 가벼운 수분 제품 탐색",
+          marks: ["MINERAL", "EASY_WASH"],
+          userNeed: "지성 민감 피부 무기자차 이지워시 선크림 탐색",
         },
       },
     });
@@ -183,8 +185,59 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
         excludeCodes: ["FRAGRANCE_ALLERGENS"],
         moistureLevel: [1, 2, 3],
         oilLevel: [0, 1],
+        marks: ["MINERAL", "EASY_WASH"],
       }),
     );
+  });
+
+  it("includes dynamic markGroups from first-page filterOptions in list_catalog_options", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://poudy.site");
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(productsApi, "fetchCategories").mockResolvedValue({ items: [] });
+    vi.spyOn(productsApi, "fetchSkinOptions").mockResolvedValue({ items: [{ code: "DRY", name: "건성" }] });
+    vi.spyOn(productsApi, "fetchExcludeCodes").mockResolvedValue({ items: [] });
+    vi.spyOn(productsApi, "fetchProducts").mockResolvedValue({
+      items: [],
+      pagination: { page: 1, size: 1, totalElements: 100, totalPages: 100, hasNext: true },
+      filterOptions: {
+        brands: [],
+        categories: [],
+        skinOptions: [],
+        markGroups: [
+          {
+            code: "UV_FILTER_TYPE",
+            name: "자외선 차단 유형",
+            options: [{ code: "MINERAL", name: "무기자차", productCount: 42 }],
+          },
+          {
+            code: "PRODUCT_FEATURE",
+            name: "제품 특성",
+            options: [{ code: "DAISO", name: "다이소", productCount: 180 }],
+          },
+        ],
+      },
+    });
+
+    const res = await postRpc({
+      jsonrpc: "2.0",
+      id: 13,
+      method: "tools/call",
+      params: { name: "list_catalog_options", arguments: {} },
+    });
+    const data = (await res.json()).result.structuredContent;
+
+    expect(data.markGroups).toEqual([
+      {
+        code: "UV_FILTER_TYPE",
+        name: "자외선 차단 유형",
+        options: [{ code: "MINERAL", name: "무기자차", productCount: 42 }],
+      },
+      {
+        code: "PRODUCT_FEATURE",
+        name: "제품 특성",
+        options: [{ code: "DAISO", name: "다이소", productCount: 180 }],
+      },
+    ]);
   });
 
   it("rejects sensory levels that are not integers in search_products", async () => {

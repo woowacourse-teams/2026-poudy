@@ -159,13 +159,19 @@ describe("Poppy PostHog MCP Analytics telemetry", () => {
   it("extracts flat filterable MCP telemetry properties", () => {
     expect(
       extractMcpTelemetryProperties(
-        { keyword: "토너", skinTypes: ["OILY", "SENSITIVE"], excludeCodes: ["FRAGRANCE_ALLERGENS"] },
+        {
+          keyword: "토너",
+          skinTypes: ["OILY", "SENSITIVE"],
+          excludeCodes: ["FRAGRANCE_ALLERGENS"],
+          marks: ["DAISO"],
+        },
         { items: [{ id: 1 }] },
       ),
     ).toEqual({
       keyword: "토너",
       skin_types: ["OILY", "SENSITIVE"],
       exclude_codes: ["FRAGRANCE_ALLERGENS"],
+      marks: ["DAISO"],
       result_count: 1,
     });
   });

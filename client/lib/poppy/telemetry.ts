@@ -142,6 +142,7 @@ export const extractMcpTelemetryProperties = (
       ? { exclude_codes: record.excludeCodes }
       : {}),
     ...(Array.isArray(record.skinTypes) && record.skinTypes.length > 0 ? { skin_types: record.skinTypes } : {}),
+    ...(Array.isArray(record.marks) && record.marks.length > 0 ? { marks: record.marks } : {}),
     ...(typeof record.sort === "string" ? { sort: record.sort } : {}),
     ...(resultCount !== undefined ? { result_count: resultCount } : {}),
   };

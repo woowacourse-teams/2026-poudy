@@ -50,6 +50,7 @@ const SearchProductsSchema = z.object({
   excludeGroupCodes: CodeList,
   moistureLevel: z.array(SensoryLevel).max(4).optional(),
   oilLevel: z.array(SensoryLevel).max(4).optional(),
+  marks: CodeList,
   sort: z.enum(SORTS).optional(),
   page: PositiveInt.optional(),
   size: z.number().int().min(1).max(20).optional(),
@@ -86,6 +87,7 @@ const buildSearchFilter = (input: z.infer<typeof SearchProductsSchema>): Filter 
     excludeGroupCodes: input.excludeGroupCodes ?? [],
     moistureLevel: input.moistureLevel ?? [],
     oilLevel: input.oilLevel ?? [],
+    marks: input.marks ?? [],
     sort: input.sort ?? EMPTY_FILTER.sort,
     page: input.page ?? 1,
     size: input.size ?? 10,
@@ -138,12 +140,14 @@ const handleIngredientDetail = async (args: unknown, origin: URL) => {
 };
 
 const handleCatalogOptions = async (_args: unknown, origin: URL) => {
-  const [categories, skinOptions, excludeCodes] = await Promise.all([
+  const [categories, skinOptions, excludeCodes, firstPage] = await Promise.all([
     fetchCategories(),
     fetchSkinOptions(),
     fetchExcludeCodes(),
+    fetchProducts({ ...EMPTY_FILTER, page: 1, size: 1 }).catch(() => null),
   ]);
-  return formatCatalogOptions({ categories, skinOptions, excludeCodes }, origin);
+  const markGroups = firstPage?.filterOptions?.markGroups ?? [];
+  return formatCatalogOptions({ categories, skinOptions, excludeCodes, markGroups }, origin);
 };
 
 type ToolHandler = (args: unknown, origin: URL) => Promise<Record<string, unknown>>;
