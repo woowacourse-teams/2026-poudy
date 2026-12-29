@@ -104,7 +104,7 @@ function SimilarProductRow({
   return (
     <Link
       entryPoint="similar_product"
-      href={partHref(product.id, product.partId, product.defaultPart)}
+      href={partHref(product.id, product.defaultPart ? undefined : product.partId)}
       {...pressableProps}
       className="pressable fb-bleed flex items-center gap-3 py-3"
     >
