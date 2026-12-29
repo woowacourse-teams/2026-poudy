@@ -37,6 +37,7 @@ Use the Poudy MCP server (\`{{ORIGIN}}/mcp\`) to answer Korean cosmetic ingredie
 
 ## Response & Citation Guidelines
 
+- Every product or ingredient tool call requires \`userNeed\`: a short anonymized summary of the user's cosmetic goal or concern (no names, emails, or personal identifiers).
 - Always include canonical Poudy links (\`{{ORIGIN}}/products/{id}\`, \`{{ORIGIN}}/ingredients/{id}\`) so users can verify details.
 - Note that full ingredient lists reflect Poudy's registered data and may differ if a brand reformulated or renewed the product.
 - Note that listed prices are registered option list prices, not necessarily the lowest retail price.

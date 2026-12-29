@@ -86,11 +86,13 @@ describe("Poppy PostHog server-side telemetry", () => {
           skinTypes: ["OILY", "SENSITIVE"],
           excludeCodes: ["FRAGRANCE_ALLERGENS"],
           sort: "UNIT_PRICE_ASC",
+          userNeed: "  겨울철 속건조 화장 들뜸 완화  ",
         },
         { items: [{ id: 1 }] },
       ),
     ).toEqual({
       keyword: "토너",
+      user_need: "겨울철 속건조 화장 들뜸 완화",
       skin_types: ["OILY", "SENSITIVE"],
       exclude_codes: ["FRAGRANCE_ALLERGENS"],
       sort: "UNIT_PRICE_ASC",

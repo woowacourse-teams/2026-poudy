@@ -66,6 +66,12 @@ const resultCountOf = (data?: Record<string, unknown>): number | undefined => {
   return undefined;
 };
 
+const trimmedUserNeedOf = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed.slice(0, 200) : undefined;
+};
+
 export const extractMcpTelemetryProperties = (
   args: unknown,
   data?: Record<string, unknown>,
@@ -73,10 +79,12 @@ export const extractMcpTelemetryProperties = (
   const record = asRecord(args);
   const productIds = numberIdsFrom(record.productId) ?? numberIdsFrom(record.productIds);
   const ingredientIds = numberIdsFrom(record.ingredientId) ?? numberIdsFrom(record.includeIngredientIds);
+  const userNeed = trimmedUserNeedOf(record.userNeed);
   const resultCount = resultCountOf(data);
 
   return {
     ...(typeof record.keyword === "string" ? { keyword: record.keyword } : {}),
+    ...(userNeed ? { user_need: userNeed } : {}),
     ...(productIds ? { product_ids: productIds } : {}),
     ...(ingredientIds ? { ingredient_ids: ingredientIds } : {}),
     ...(Array.isArray(record.excludeCodes) && record.excludeCodes.length > 0

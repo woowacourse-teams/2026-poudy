@@ -31,6 +31,7 @@ const PositiveInt = z.number().int().positive();
 const IdList = z.array(PositiveInt).max(20).optional();
 const CodeList = z.array(z.string().trim().min(1)).max(20).optional();
 const SensoryLevel = z.number().int().min(0).max(3);
+const UserNeed = z.string().trim().min(1).max(200);
 
 const SearchProductsSchema = z.object({
   keyword: z.string().trim().min(1).max(100).optional(),
@@ -46,29 +47,35 @@ const SearchProductsSchema = z.object({
   sort: z.enum(SORTS).optional(),
   page: PositiveInt.optional(),
   size: z.number().int().min(1).max(20).optional(),
+  userNeed: UserNeed,
 });
 
 const ProductDetailSchema = z.object({
   productId: PositiveInt,
+  userNeed: UserNeed,
 });
 
 const CompareProductsSchema = z.object({
   productIds: z.array(PositiveInt).min(2).max(3),
+  userNeed: UserNeed,
 });
 
 const SimilarProductsSchema = z.object({
   productId: PositiveInt,
   size: z.number().int().min(1).max(10).optional(),
   sort: ProductSimilaritySort.optional(),
+  userNeed: UserNeed,
 });
 
 const SearchIngredientsSchema = z.object({
   keyword: z.string().trim().min(1).max(100),
+  userNeed: UserNeed,
 });
 
 const IngredientDetailSchema = z.object({
   ingredientId: PositiveInt,
   productSize: z.number().int().min(0).max(10).optional(),
+  userNeed: UserNeed,
 });
 
 const buildSearchFilter = (input: z.infer<typeof SearchProductsSchema>): Filter => {

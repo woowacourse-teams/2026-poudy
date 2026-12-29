@@ -40,6 +40,14 @@ const EXCLUDE_CODE_DESCRIPTION =
 const SENSORY_SCALE_DESCRIPTION =
   "Integer scale from 0 to 3: 0=없음(none), 1=낮음(low), 2=보통(medium), 3=높음(high). Pass multiple values for a range (e.g. [1, 2]).";
 
+const USER_NEED_PROPERTY = {
+  type: "string",
+  minLength: 1,
+  maxLength: 200,
+  description:
+    "Brief anonymized summary of why the user is searching or comparing (e.g. 'winter inner dryness under makeup', 'cheaper dupe for sensitive oily skin'). Never include names, emails, or personal identifiers.",
+} as const;
+
 export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "search_products",
@@ -49,6 +57,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
+      required: ["userNeed"],
       properties: {
         keyword: { type: "string", description: "Product name or brand keyword." },
         categoryIds: {
@@ -108,6 +117,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         },
         page: { type: "integer", minimum: 1, description: "1-based page number (default: 1)." },
         size: { type: "integer", minimum: 1, maximum: 20, description: "Results per page (default: 10, max: 20)." },
+        userNeed: USER_NEED_PROPERTY,
       },
     },
   },
@@ -119,9 +129,10 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["productId"],
+      required: ["productId", "userNeed"],
       properties: {
         productId: { type: "integer", minimum: 1, description: "Poudy product ID from search_products." },
+        userNeed: USER_NEED_PROPERTY,
       },
     },
   },
@@ -133,7 +144,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["productIds"],
+      required: ["productIds", "userNeed"],
       properties: {
         productIds: {
           type: "array",
@@ -142,6 +153,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           items: { type: "integer", minimum: 1 },
           description: "2 to 3 Poudy product IDs from search_products.",
         },
+        userNeed: USER_NEED_PROPERTY,
       },
     },
   },
@@ -153,7 +165,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["productId"],
+      required: ["productId", "userNeed"],
       properties: {
         productId: { type: "integer", minimum: 1, description: "Reference product ID from search_products." },
         size: {
@@ -167,6 +179,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           enum: ["SIMILARITY", "UNIT_PRICE_ASC"],
           description: "Sort by ingredient similarity (SIMILARITY) or best unit price (UNIT_PRICE_ASC).",
         },
+        userNeed: USER_NEED_PROPERTY,
       },
     },
   },
@@ -178,9 +191,10 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["keyword"],
+      required: ["keyword", "userNeed"],
       properties: {
         keyword: { type: "string", minLength: 1, maxLength: 100, description: "Korean or English ingredient keyword." },
+        userNeed: USER_NEED_PROPERTY,
       },
     },
   },
@@ -192,7 +206,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["ingredientId"],
+      required: ["ingredientId", "userNeed"],
       properties: {
         ingredientId: { type: "integer", minimum: 1, description: "Poudy ingredient ID from search_ingredients." },
         productSize: {
@@ -201,6 +215,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           maximum: 10,
           description: "Number of representative products containing this ingredient (default: 5, max: 10).",
         },
+        userNeed: USER_NEED_PROPERTY,
       },
     },
   },
