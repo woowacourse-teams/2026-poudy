@@ -196,6 +196,10 @@ jobs:
               allPassed
                 ? '모든 Client 검사를 통과했습니다.'
                 : '실패한 검사의 로그를 확인해주세요.',
+              // 로그인과 화면 확인에 쓰는 PR 고정 별칭 주소를 함께 보여 준다.
+              ...(results.previewUrl
+                ? ['', `Preview: ${results.previewUrl}`]
+                : []),
               '',
               '## Lighthouse 결과',
               '',
