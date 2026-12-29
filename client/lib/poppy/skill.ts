@@ -18,9 +18,8 @@ Use the Poudy MCP server (\`{{ORIGIN}}/mcp\`) to answer Korean cosmetic ingredie
 
 ### 1. Compare 2-3 cosmetics by ingredients and price
 1. Call \`search_products\` for each product name or brand to obtain its \`productId\`.
-2. If a product has multiple parts (such as 1제/2제 or dual-formula kits), check \`productParts\` via \`get_product_detail\` and pick the matching \`partId\`.
-3. Call \`compare_products\` with the 2-3 selected products.
-4. Summarize shared ingredients, unique ingredients per product, caution groups, moisture/oil levels, and volume-normalized prices, then link each canonical product page (\`{{ORIGIN}}/products/{id}\`).
+2. Call \`compare_products\` with the 2-3 selected \`productIds\`.
+3. Summarize shared ingredients, unique ingredients per product, caution groups, moisture/oil levels, and volume-normalized prices, then link each canonical product page (\`{{ORIGIN}}/products/{id}\`).
 
 ### 2. Find ingredient-similar alternatives (dupes or lower-price options)
 1. Call \`search_products\` to locate the reference product's \`productId\`.

@@ -58,14 +58,6 @@ const numberIdsFrom = (value: unknown): number[] | undefined => {
   return ids.length > 0 ? ids : undefined;
 };
 
-const comparedProductIdsOf = (products: unknown): number[] | undefined => {
-  if (!Array.isArray(products)) return undefined;
-  const ids = products
-    .map((entry) => asRecord(entry).productId)
-    .filter((id): id is number => typeof id === "number" && Number.isInteger(id));
-  return ids.length > 0 ? ids : undefined;
-};
-
 const resultCountOf = (data?: Record<string, unknown>): number | undefined => {
   if (!data) return undefined;
   if (Array.isArray(data.items)) return data.items.length;
@@ -79,7 +71,7 @@ export const extractMcpTelemetryProperties = (
   data?: Record<string, unknown>,
 ): Record<string, unknown> => {
   const record = asRecord(args);
-  const productIds = numberIdsFrom(record.productId) ?? comparedProductIdsOf(record.products);
+  const productIds = numberIdsFrom(record.productId) ?? numberIdsFrom(record.productIds);
   const ingredientIds = numberIdsFrom(record.ingredientId) ?? numberIdsFrom(record.includeIngredientIds);
   const resultCount = resultCountOf(data);
 

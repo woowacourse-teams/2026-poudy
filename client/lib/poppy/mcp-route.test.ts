@@ -131,7 +131,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
       jsonrpc: "2.0",
       id: 5,
       method: "tools/call",
-      params: { name: "compare_products", arguments: { products: [{ productId: 1 }, { productId: 2 }] } },
+      params: { name: "compare_products", arguments: { productIds: [1, 2] } },
     });
     const body = await res.json();
     const data = body.result.structuredContent;
@@ -145,6 +145,44 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
     ]);
     expect(data.products[1].uniqueIngredients.map((i: { koreanName: string }) => i.koreanName)).toEqual(["판테놀"]);
     expect(data.products[0].url).toBe("https://poudy.site/products/1");
+    expect(data.products[0].moistureLabel).toBe("보통~높음");
+    expect(data.products[0].oilLabel).toBe("낮음");
+  });
+
+  it("maps unified skinTypes including SENSITIVE and 0.5-step sensory levels in search_products", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://poudy.site");
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(productsApi, "fetchProducts").mockResolvedValue({
+      items: [],
+      pagination: { page: 1, size: 10, totalElements: 0, totalPages: 0, hasNext: false },
+    });
+
+    const res = await postRpc({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: {
+        name: "search_products",
+        arguments: {
+          skinTypes: ["OILY", "SENSITIVE"],
+          excludeCodes: ["FRAGRANCE_ALLERGENS"],
+          moistureLevel: [0.5, 1.5, 2.5],
+          oilLevel: [0, 0.5],
+        },
+      },
+    });
+    const body = await res.json();
+
+    expect(body.result.isError).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skinTypes: ["OILY"],
+        sensitiveSkin: true,
+        excludeCodes: ["FRAGRANCE_ALLERGENS"],
+        moistureLevel: [0.5, 1.5, 2.5],
+        oilLevel: [0, 0.5],
+      }),
+    );
   });
 
   it("omits ?partId= for default parts in find_similar_products and keeps it for non-default parts", async () => {
@@ -216,7 +254,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
       jsonrpc: "2.0",
       id: 7,
       method: "tools/call",
-      params: { name: "compare_products", arguments: { products: [{ productId: 1 }] } },
+      params: { name: "compare_products", arguments: { productIds: [1] } },
     });
     expect((await badArgs.json()).result.isError).toBe(true);
 

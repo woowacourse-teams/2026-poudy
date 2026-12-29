@@ -74,25 +74,25 @@ describe("Poppy PostHog server-side telemetry", () => {
   });
 
   it("extracts flat filterable MCP telemetry properties", () => {
-    expect(
-      extractMcpTelemetryProperties(
-        { products: [{ productId: 10 }, { productId: 20 }] },
-        { products: [{ id: 10 }, { id: 20 }] },
-      ),
-    ).toEqual({
+    expect(extractMcpTelemetryProperties({ productIds: [10, 20] }, { products: [{ id: 10 }, { id: 20 }] })).toEqual({
       product_ids: [10, 20],
       result_count: 2,
     });
 
     expect(
       extractMcpTelemetryProperties(
-        { keyword: "토너", skinTypes: ["OILY"], excludeCodes: ["FRAGRANCE"], sort: "UNIT_PRICE_ASC" },
+        {
+          keyword: "토너",
+          skinTypes: ["OILY", "SENSITIVE"],
+          excludeCodes: ["FRAGRANCE_ALLERGENS"],
+          sort: "UNIT_PRICE_ASC",
+        },
         { items: [{ id: 1 }] },
       ),
     ).toEqual({
       keyword: "토너",
-      skin_types: ["OILY"],
-      exclude_codes: ["FRAGRANCE"],
+      skin_types: ["OILY", "SENSITIVE"],
+      exclude_codes: ["FRAGRANCE_ALLERGENS"],
       sort: "UNIT_PRICE_ASC",
       result_count: 1,
     });

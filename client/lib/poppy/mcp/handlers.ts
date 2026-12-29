@@ -1,4 +1,4 @@
-import { ProductSimilaritySort, SkinType } from "@poudy/api/api.zod";
+import { ExcludeCode, ProductSimilaritySort, SkinChoice } from "@poudy/api/api.zod";
 import { z } from "zod";
 
 import { capturePoppyEvent, extractMcpTelemetryProperties } from "../telemetry";
@@ -15,7 +15,6 @@ import {
 
 import { ApiError } from "@/lib/api/client";
 import {
-  fetchBrands,
   fetchCategories,
   fetchExcludeCodes,
   fetchIngredientDetail,
@@ -26,25 +25,24 @@ import {
   fetchProductSimilarities,
   fetchSkinOptions,
 } from "@/lib/api/products";
-import { EMPTY_FILTER, isExcludeCode, SORTS, type Filter } from "@/lib/domain/filter";
+import { EMPTY_FILTER, SENSITIVE, SORTS, type Filter } from "@/lib/domain/filter";
 
 const PositiveInt = z.number().int().positive();
 const IdList = z.array(PositiveInt).max(20).optional();
 const CodeList = z.array(z.string().trim().min(1)).max(20).optional();
+const SensoryLevel = z.number().min(0).max(3).multipleOf(0.5);
 
 const SearchProductsSchema = z.object({
   keyword: z.string().trim().min(1).max(100).optional(),
   categoryIds: IdList,
-  brandIds: IdList,
-  skinTypes: z.array(SkinType).max(3).optional(),
-  sensitiveSkin: z.boolean().optional(),
+  skinTypes: z.array(SkinChoice).max(4).optional(),
   includeIngredientIds: IdList,
   excludeIngredientIds: IdList,
-  excludeCodes: CodeList,
+  excludeCodes: z.array(ExcludeCode).max(6).optional(),
   includeGroupCodes: CodeList,
   excludeGroupCodes: CodeList,
-  moistureLevel: z.array(z.number().int().min(0).max(3)).max(4).optional(),
-  oilLevel: z.array(z.number().int().min(0).max(3)).max(4).optional(),
+  moistureLevel: z.array(SensoryLevel).max(7).optional(),
+  oilLevel: z.array(SensoryLevel).max(7).optional(),
   sort: z.enum(SORTS).optional(),
   page: PositiveInt.optional(),
   size: z.number().int().min(1).max(20).optional(),
@@ -52,19 +50,14 @@ const SearchProductsSchema = z.object({
 
 const ProductDetailSchema = z.object({
   productId: PositiveInt,
-  partId: PositiveInt.optional(),
 });
 
 const CompareProductsSchema = z.object({
-  products: z
-    .array(z.object({ productId: PositiveInt, partId: PositiveInt.optional() }))
-    .min(2)
-    .max(3),
+  productIds: z.array(PositiveInt).min(2).max(3),
 });
 
 const SimilarProductsSchema = z.object({
   productId: PositiveInt,
-  partId: PositiveInt.optional(),
   size: z.number().int().min(1).max(10).optional(),
   sort: ProductSimilaritySort.optional(),
 });
@@ -78,28 +71,26 @@ const IngredientDetailSchema = z.object({
   productSize: z.number().int().min(0).max(10).optional(),
 });
 
-const CatalogOptionsSchema = z.object({
-  includeBrands: z.boolean().optional(),
-});
-
-const buildSearchFilter = (input: z.infer<typeof SearchProductsSchema>): Filter => ({
-  ...EMPTY_FILTER,
-  ...(input.keyword ? { keyword: input.keyword } : {}),
-  categoryIds: input.categoryIds ?? [],
-  brandIds: input.brandIds ?? [],
-  skinTypes: input.skinTypes ?? [],
-  sensitiveSkin: input.sensitiveSkin ?? false,
-  includeIngredientIds: input.includeIngredientIds ?? [],
-  excludeIngredientIds: input.excludeIngredientIds ?? [],
-  excludeCodes: (input.excludeCodes ?? []).filter(isExcludeCode),
-  includeGroupCodes: input.includeGroupCodes ?? [],
-  excludeGroupCodes: input.excludeGroupCodes ?? [],
-  moistureLevel: input.moistureLevel ?? [],
-  oilLevel: input.oilLevel ?? [],
-  sort: input.sort ?? EMPTY_FILTER.sort,
-  page: input.page ?? 1,
-  size: input.size ?? 10,
-});
+const buildSearchFilter = (input: z.infer<typeof SearchProductsSchema>): Filter => {
+  const choices = input.skinTypes ?? [];
+  return {
+    ...EMPTY_FILTER,
+    ...(input.keyword ? { keyword: input.keyword } : {}),
+    categoryIds: input.categoryIds ?? [],
+    skinTypes: choices.filter((choice) => choice !== SENSITIVE),
+    sensitiveSkin: choices.includes(SENSITIVE),
+    includeIngredientIds: input.includeIngredientIds ?? [],
+    excludeIngredientIds: input.excludeIngredientIds ?? [],
+    excludeCodes: input.excludeCodes ?? [],
+    includeGroupCodes: input.includeGroupCodes ?? [],
+    excludeGroupCodes: input.excludeGroupCodes ?? [],
+    moistureLevel: input.moistureLevel ?? [],
+    oilLevel: input.oilLevel ?? [],
+    sort: input.sort ?? EMPTY_FILTER.sort,
+    page: input.page ?? 1,
+    size: input.size ?? 10,
+  };
+};
 
 const handleSearchProducts = async (args: unknown, origin: URL) => {
   const input = SearchProductsSchema.parse(args ?? {});
@@ -108,29 +99,26 @@ const handleSearchProducts = async (args: unknown, origin: URL) => {
 };
 
 const handleProductDetail = async (args: unknown, origin: URL) => {
-  const { productId, partId } = ProductDetailSchema.parse(args);
-  const detail = await fetchProductDetail(productId, partId);
-  return formatProductDetail(detail, origin, partId);
+  const { productId } = ProductDetailSchema.parse(args);
+  const detail = await fetchProductDetail(productId);
+  return formatProductDetail(detail, origin);
 };
 
 const handleCompareProducts = async (args: unknown, origin: URL) => {
-  const { products } = CompareProductsSchema.parse(args);
+  const { productIds } = CompareProductsSchema.parse(args);
+  const selections = productIds.map((productId) => ({ productId }));
   const [details, comparison] = await Promise.all([
-    Promise.all(products.map(({ productId, partId }) => fetchProductDetail(productId, partId))),
-    fetchProductComparison(products).catch(() => ({ items: [] })),
+    Promise.all(productIds.map((productId) => fetchProductDetail(productId))),
+    fetchProductComparison(selections).catch(() => ({ items: [] })),
   ]);
   const comparisonById = new Map(comparison.items.map((item) => [item.id, item]));
-  const entries = details.map((detail, idx) => ({
-    detail,
-    comparison: comparisonById.get(detail.id),
-    requestedPartId: products[idx]?.partId,
-  }));
+  const entries = details.map((detail) => ({ detail, comparison: comparisonById.get(detail.id) }));
   return formatProductComparison(entries, origin);
 };
 
 const handleSimilarProducts = async (args: unknown, origin: URL) => {
-  const { productId, partId, size, sort } = SimilarProductsSchema.parse(args);
-  const response = await fetchProductSimilarities(productId, partId, {
+  const { productId, size, sort } = SimilarProductsSchema.parse(args);
+  const response = await fetchProductSimilarities(productId, undefined, {
     size: size ?? 5,
     sort: sort ?? "SIMILARITY",
   });
@@ -149,15 +137,13 @@ const handleIngredientDetail = async (args: unknown, origin: URL) => {
   return formatIngredientDetail(detail, origin);
 };
 
-const handleCatalogOptions = async (args: unknown, origin: URL) => {
-  const { includeBrands } = CatalogOptionsSchema.parse(args ?? {});
-  const [categories, skinOptions, excludeCodes, brands] = await Promise.all([
+const handleCatalogOptions = async (_args: unknown, origin: URL) => {
+  const [categories, skinOptions, excludeCodes] = await Promise.all([
     fetchCategories(),
     fetchSkinOptions(),
     fetchExcludeCodes(),
-    includeBrands ? fetchBrands() : Promise.resolve(undefined),
   ]);
-  return formatCatalogOptions({ categories, skinOptions, excludeCodes, brands }, origin);
+  return formatCatalogOptions({ categories, skinOptions, excludeCodes }, origin);
 };
 
 type ToolHandler = (args: unknown, origin: URL) => Promise<Record<string, unknown>>;

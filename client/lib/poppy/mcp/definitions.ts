@@ -25,11 +25,26 @@ const READ_ONLY_ANNOTATIONS = {
   openWorldHint: false,
 } as const;
 
+const EXCLUDE_CODE_ENUM = [
+  "FRAGRANCE_ALLERGENS",
+  "DRYING_ALCOHOLS",
+  "HARSH_PRESERVATIVES",
+  "SULFATES",
+  "CYCLIC_SILICONES",
+  "SYNTHETIC_COLORANTS",
+] as const;
+
+const EXCLUDE_CODE_DESCRIPTION =
+  "Quick-exclude caution groups: FRAGRANCE_ALLERGENS (향료·알레르기 유발), DRYING_ALCOHOLS (건조 알코올), HARSH_PRESERVATIVES (주의 방부제), SULFATES (설페이트 계면활성제), CYCLIC_SILICONES (고리형 실리콘), SYNTHETIC_COLORANTS (합성 착색료).";
+
+const SENSORY_SCALE_DESCRIPTION =
+  "0.5-step scale from 0 to 3: 0=없음(none), 0.5=없음~낮음, 1=낮음(low), 1.5=낮음~보통, 2=보통(medium), 2.5=보통~높음, 3=높음(high). Pass multiple values for a range (e.g. [1, 1.5, 2]).";
+
 export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "search_products",
     description:
-      "Search Korean cosmetics on Poudy by keyword, category, brand, skin type, included/excluded ingredients, caution exclusion codes, moisture/oil levels, and sort order. Returns product IDs, prices, sensory levels, and canonical Poudy URLs.",
+      "Search Korean cosmetics on Poudy by keyword (product or brand name), category, skin type, included/excluded ingredients, quick-exclude caution groups, moisture/oil levels, and sort order. Call list_catalog_options first if you need categoryIds, or search_ingredients first if you need ingredient IDs or group codes.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
@@ -39,53 +54,48 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         categoryIds: {
           type: "array",
           items: { type: "integer", minimum: 1 },
-          description: "Category IDs from list_catalog_options.",
-        },
-        brandIds: {
-          type: "array",
-          items: { type: "integer", minimum: 1 },
-          description: "Brand IDs from list_catalog_options.",
+          description: "Category IDs. Call list_catalog_options first to find valid category IDs.",
         },
         skinTypes: {
           type: "array",
-          items: { type: "string", enum: ["DRY", "OILY", "COMBINATION"] },
-          description: "Target skin types.",
+          items: { type: "string", enum: ["DRY", "OILY", "COMBINATION", "SENSITIVE"] },
+          description:
+            "Target skin types: DRY (건성), OILY (지성), COMBINATION (복합성), SENSITIVE (민감성). Multiple values allowed.",
         },
-        sensitiveSkin: { type: "boolean", description: "Filter for sensitive-skin-suitable products." },
         includeIngredientIds: {
           type: "array",
           items: { type: "integer", minimum: 1 },
-          description: "Ingredient IDs to include.",
+          description: "Ingredient IDs to include. Call search_ingredients first to find exact IDs.",
         },
         excludeIngredientIds: {
           type: "array",
           items: { type: "integer", minimum: 1 },
-          description: "Ingredient IDs to exclude.",
+          description: "Ingredient IDs to exclude. Call search_ingredients first to find exact IDs.",
         },
         excludeCodes: {
           type: "array",
-          items: { type: "string" },
-          description: "Quick-exclude caution group codes from list_catalog_options.",
+          items: { type: "string", enum: [...EXCLUDE_CODE_ENUM] },
+          description: EXCLUDE_CODE_DESCRIPTION,
         },
         includeGroupCodes: {
           type: "array",
           items: { type: "string" },
-          description: "Ingredient group codes to include.",
+          description: "Ingredient group codes to include. Call search_ingredients first to find group codes.",
         },
         excludeGroupCodes: {
           type: "array",
           items: { type: "string" },
-          description: "Ingredient group codes to exclude.",
+          description: "Ingredient group codes to exclude. Call search_ingredients first to find group codes.",
         },
         moistureLevel: {
           type: "array",
-          items: { type: "integer", minimum: 0, maximum: 3 },
-          description: "Moisture levels (0-3).",
+          items: { type: "number", minimum: 0, maximum: 3, multipleOf: 0.5 },
+          description: `Moisture level filter. ${SENSORY_SCALE_DESCRIPTION}`,
         },
         oilLevel: {
           type: "array",
-          items: { type: "integer", minimum: 0, maximum: 3 },
-          description: "Oil levels (0-3).",
+          items: { type: "number", minimum: 0, maximum: 3, multipleOf: 0.5 },
+          description: `Oil level filter. ${SENSORY_SCALE_DESCRIPTION}`,
         },
         sort: {
           type: "string",
@@ -100,42 +110,33 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "get_product_detail",
     description:
-      "Get full cosmetic product details from Poudy, including full ingredient list, multi-part components (such as 1제/2제), volume-based prices, moisture/oil levels, concern/caution groups, YouTube mentions, and canonical URL.",
+      "Get full cosmetic product details from Poudy (default/representative formula), including full ingredient list, volume-based prices, moisture/oil levels, concern/caution groups, and canonical URL. Call search_products first to find the productId.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["productId"],
       properties: {
-        productId: { type: "integer", minimum: 1, description: "Poudy product ID." },
-        partId: { type: "integer", minimum: 1, description: "Optional component part ID for multi-part products." },
+        productId: { type: "integer", minimum: 1, description: "Poudy product ID from search_products." },
       },
     },
   },
   {
     name: "compare_products",
     description:
-      "Compare 2 to 3 cosmetic products side by side: computes shared ingredients across all compared products, unique ingredients per product, caution groups, top skin effects, moisture/oil levels, and prices with canonical links.",
+      "Compare 2 to 3 cosmetic products side by side: computes shared ingredients across all compared products, unique ingredients per product, caution groups, top skin effects, moisture/oil levels, and prices with canonical links. Call search_products first to get each productId.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["products"],
+      required: ["productIds"],
       properties: {
-        products: {
+        productIds: {
           type: "array",
           minItems: 2,
           maxItems: 3,
-          description: "2 to 3 product selections to compare.",
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["productId"],
-            properties: {
-              productId: { type: "integer", minimum: 1 },
-              partId: { type: "integer", minimum: 1 },
-            },
-          },
+          items: { type: "integer", minimum: 1 },
+          description: "2 to 3 Poudy product IDs from search_products.",
         },
       },
     },
@@ -143,15 +144,14 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "find_similar_products",
     description:
-      "Find ingredient-similar alternative cosmetics (dupes) for a reference product, sorted by formula similarity or lowest unit price, including price differences and shared ingredient groups.",
+      "Find ingredient-similar alternative cosmetics (dupes) for a reference product, sorted by formula similarity or lowest unit price, including price differences and shared ingredient groups. Call search_products first to get the productId.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["productId"],
       properties: {
-        productId: { type: "integer", minimum: 1, description: "Reference product ID." },
-        partId: { type: "integer", minimum: 1, description: "Optional part ID for multi-part products." },
+        productId: { type: "integer", minimum: 1, description: "Reference product ID from search_products." },
         size: {
           type: "integer",
           minimum: 1,
@@ -169,7 +169,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "search_ingredients",
     description:
-      "Search cosmetic ingredients and ingredient groups by Korean or English keyword to obtain ingredientId or group code values for filtering or detailed lookup.",
+      "Search cosmetic ingredients and ingredient groups by Korean or English keyword to obtain exact ingredientId or group code values for search_products or get_ingredient_detail.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
@@ -183,14 +183,14 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "get_ingredient_detail",
     description:
-      "Get detailed information about a cosmetic ingredient: Korean/English names, description, formulation roles, skin effects, sources, update date, product count, and representative products.",
+      "Get detailed information about a cosmetic ingredient: Korean/English names, description, formulation roles, skin effects, sources, update date, product count, and representative products. Call search_ingredients first to get the ingredientId.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["ingredientId"],
       properties: {
-        ingredientId: { type: "integer", minimum: 1, description: "Poudy ingredient ID." },
+        ingredientId: { type: "integer", minimum: 1, description: "Poudy ingredient ID from search_ingredients." },
         productSize: {
           type: "integer",
           minimum: 0,
@@ -203,17 +203,12 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "list_catalog_options",
     description:
-      "List valid Poudy filter options: categories (with child IDs), skin type choices, quick-exclude caution group codes, and optionally brands.",
+      "List valid Poudy categories (with child category IDs), skin type choices, and quick-exclude caution group codes for search_products.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      properties: {
-        includeBrands: {
-          type: "boolean",
-          description: "Include brand IDs and names (default: false to keep context compact).",
-        },
-      },
+      properties: {},
     },
   },
 ];

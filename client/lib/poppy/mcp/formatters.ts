@@ -1,5 +1,4 @@
 import type {
-  BrandOverviewResponse,
   CategoryListResponse,
   IngredientDetailResponse,
   IngredientGroupListResponse,
@@ -17,13 +16,20 @@ import { partHref } from "@/lib/domain/product-parts";
 const DATA_DISCLAIMER =
   "전성분과 가격은 파우디 등록 정보 기준이며 제품 리뉴얼이나 판매처에 따라 다를 수 있습니다. 성분 정보는 일반 참고용입니다.";
 
-const urlOf = (origin: URL, path: string): string => new URL(path, origin).toString();
-
-const productLinkOf = (detail: ProductDetailResponse, origin: URL, requestedPartId?: number): string => {
-  const defaultPartId = detail.productParts[0]?.id;
-  const linkPartId = requestedPartId && requestedPartId !== defaultPartId ? requestedPartId : undefined;
-  return urlOf(origin, partHref(detail.id, linkPartId));
+const SENSORY_LABELS: Readonly<Record<string, string>> = {
+  "0": "없음",
+  "0.5": "없음~낮음",
+  "1": "낮음",
+  "1.5": "낮음~보통",
+  "2": "보통",
+  "2.5": "보통~높음",
+  "3": "높음",
 };
+
+const sensoryLabelOf = (level: number | null): string | null =>
+  level === null ? null : (SENSORY_LABELS[String(level)] ?? String(level));
+
+const urlOf = (origin: URL, path: string): string => new URL(path, origin).toString();
 
 export const formatSearchProducts = (page: ProductPageResponse, origin: URL) => ({
   totalCount: page.pagination.totalElements,
@@ -37,7 +43,9 @@ export const formatSearchProducts = (page: ProductPageResponse, origin: URL) => 
     price: item.price,
     volume: item.volumeValue !== null && item.volumeUnit ? `${item.volumeValue}${item.volumeUnit}` : null,
     moistureLevel: item.moistureLevel,
+    moistureLabel: sensoryLabelOf(item.moistureLevel),
     oilLevel: item.oilLevel,
+    oilLabel: sensoryLabelOf(item.oilLevel),
     sensitiveSkin: item.sensitiveSkin,
     marks: item.marks.map((mark) => mark.name),
     url: urlOf(origin, `/products/${item.id}`),
@@ -46,7 +54,6 @@ export const formatSearchProducts = (page: ProductPageResponse, origin: URL) => 
 });
 
 const formatSelectedPart = (selected: NonNullable<ProductDetailResponse["selectedPart"]>, origin: URL) => ({
-  id: selected.id,
   name: selected.name,
   ingredientCount: selected.ingredients.length,
   ingredients: selected.ingredients.map((ing) => ({
@@ -59,11 +66,11 @@ const formatSelectedPart = (selected: NonNullable<ProductDetailResponse["selecte
   concernGroups: selected.concernGroups.map((g) => ({ code: g.code, name: g.name })),
 });
 
-export const formatProductDetail = (detail: ProductDetailResponse, origin: URL, requestedPartId?: number) => ({
+export const formatProductDetail = (detail: ProductDetailResponse, origin: URL) => ({
   id: detail.id,
   name: detail.name,
   brand: detail.brand.name,
-  url: productLinkOf(detail, origin, requestedPartId),
+  url: urlOf(origin, `/products/${detail.id}`),
   categories: detail.categories.map((cat) => (cat.child ? `${cat.name} > ${cat.child.name}` : cat.name)),
   marks: detail.marks.map((mark) => mark.name),
   variants: detail.variants.map((v) => ({
@@ -72,13 +79,11 @@ export const formatProductDetail = (detail: ProductDetailResponse, origin: URL, 
     status: v.status,
   })),
   moistureLevel: detail.moistureLevel,
+  moistureLabel: sensoryLabelOf(detail.moistureLevel),
   oilLevel: detail.oilLevel,
+  oilLabel: sensoryLabelOf(detail.oilLevel),
   sensitiveSkin: detail.sensitiveSkin,
-  productParts: detail.productParts.map((part) => ({
-    id: part.id,
-    name: part.name,
-    cautionCount: part.cautionCount,
-  })),
+  partNames: detail.productParts.map((part) => part.name).filter((name): name is string => Boolean(name)),
   selectedPart: detail.selectedPart ? formatSelectedPart(detail.selectedPart, origin) : null,
   updatedAt: detail.updatedAt,
   note: DATA_DISCLAIMER,
@@ -87,7 +92,6 @@ export const formatProductDetail = (detail: ProductDetailResponse, origin: URL, 
 type ComparedEntry = {
   readonly detail: ProductDetailResponse;
   readonly comparison?: ProductComparisonItemResponse;
-  readonly requestedPartId?: number;
 };
 
 type IngredientRef = { readonly id: number; readonly koreanName: string };
@@ -107,21 +111,24 @@ const cautionGroupsOf = (comparison?: ProductComparisonItemResponse) =>
     .map((g) => ({ code: g.code, name: g.name, ingredients: g.ingredients.map((i) => i.koreanName) })) ?? [];
 
 const formatComparedProduct = (entry: ComparedEntry, otherSets: readonly Map<number, IngredientRef>[], origin: URL) => {
-  const { detail, comparison, requestedPartId } = entry;
+  const { detail, comparison } = entry;
   const ownIngredients = detail.selectedPart?.ingredients ?? [];
   const uniqueIngredients = ownIngredients
     .filter((ing) => otherSets.every((other) => !other.has(ing.id)))
     .map((ing) => ({ id: ing.id, koreanName: ing.koreanName }));
+  const moisture = comparison?.selectedPart?.moistureLevel ?? detail.moistureLevel;
+  const oil = comparison?.selectedPart?.oilLevel ?? detail.oilLevel;
 
   return {
     id: detail.id,
     name: detail.name,
     brand: detail.brand.name,
-    partName: detail.selectedPart?.name ?? null,
-    url: productLinkOf(detail, origin, requestedPartId),
+    url: urlOf(origin, `/products/${detail.id}`),
     variants: detail.variants.map((v) => ({ price: v.price, volume: `${v.volumeValue}${v.volumeUnit}` })),
-    moistureLevel: comparison?.selectedPart?.moistureLevel ?? detail.moistureLevel,
-    oilLevel: comparison?.selectedPart?.oilLevel ?? detail.oilLevel,
+    moistureLevel: moisture,
+    moistureLabel: sensoryLabelOf(moisture),
+    oilLevel: oil,
+    oilLabel: sensoryLabelOf(oil),
     sensitiveSkin: detail.sensitiveSkin,
     topSkinEffects: comparison?.selectedPart?.skinEffects.map((e) => e.name) ?? [],
     cautionGroups: cautionGroupsOf(comparison),
@@ -134,11 +141,7 @@ const formatComparedProduct = (entry: ComparedEntry, otherSets: readonly Map<num
 export const formatProductComparison = (entries: readonly ComparedEntry[], origin: URL) => {
   const ingredientMaps = entries.map((entry) => ingredientSetOf(entry.detail));
   const sharedIngredients = computeSharedIngredients(ingredientMaps);
-  const selections = entries.map((e) => {
-    const defaultPartId = e.detail.productParts[0]?.id;
-    const partId = e.requestedPartId && e.requestedPartId !== defaultPartId ? e.requestedPartId : undefined;
-    return { productId: e.detail.id, ...(partId ? { partId } : {}) };
-  });
+  const selections = entries.map((e) => ({ productId: e.detail.id }));
 
   return {
     compareUrl: urlOf(origin, comparisonHref(selections)),
@@ -157,7 +160,6 @@ export const formatProductComparison = (entries: readonly ComparedEntry[], origi
 
 export const formatSimilarProducts = (productId: number, response: ProductSimilarityWithGroups, origin: URL) => ({
   referenceProductId: productId,
-  referencePartId: response.partId,
   calculated: response.calculated,
   items: response.items.map((item) => ({
     id: item.id,
@@ -170,7 +172,9 @@ export const formatSimilarProducts = (productId: number, response: ProductSimila
     unitPriceComparison: item.unitPriceComparison,
     unitPriceDifferencePercent: item.unitPriceDifferencePercent,
     moistureLevel: item.moistureLevel,
+    moistureLabel: sensoryLabelOf(item.moistureLevel),
     oilLevel: item.oilLevel,
+    oilLabel: sensoryLabelOf(item.oilLevel),
     sharedIngredientGroups: (item.sharedIngredientGroups ?? []).map((g) => g.name),
     containsExcludedIngredient: item.containsExcludedIngredient,
     url: urlOf(origin, partHref(item.id, item.defaultPart === false ? item.partId : undefined)),
@@ -232,21 +236,11 @@ const formatCategories = (categories: CategoryListResponse, origin: URL) =>
     })),
   }));
 
-const formatBrands = (brands: BrandOverviewResponse, origin: URL) =>
-  brands.items.map((brand) => ({
-    id: brand.id,
-    name: brand.name,
-    englishName: brand.englishName,
-    productCount: brand.productCount,
-    url: urlOf(origin, `/brands/${brand.id}`),
-  }));
-
 export const formatCatalogOptions = (
   options: {
     readonly categories: CategoryListResponse;
     readonly skinOptions: SkinOptionsResponse;
     readonly excludeCodes: IngredientGroupListResponse;
-    readonly brands?: BrandOverviewResponse;
   },
   origin: URL,
 ) => ({
@@ -257,5 +251,4 @@ export const formatCatalogOptions = (
     name: group.name,
     description: group.description,
   })),
-  ...(options.brands ? { brands: formatBrands(options.brands, origin) } : {}),
 });
