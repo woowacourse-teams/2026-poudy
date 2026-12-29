@@ -79,6 +79,7 @@ V48은 이 경계를 연결한다. Java로 분석을 옮기거나 검색 MV·인
 목록·개수는 `p_details=false`이므로 상세 배열이 비어 있다.
 복잡한 단계 조합을 요청마다 재계획하는 고정 비용을 줄이기 위해 `evaluate` 내부에서만
 `plan_cache_mode=force_generic_plan`을 사용한다. 다른 DB 요청의 설정은 바꾸지 않는다.
+비교 중간값을 모두 `MATERIALIZED`로 바꾸면 넓은 검색이 오히려 느려진 사례가 있으므로, 바꿀 때는 넓은 검색도 함께 측정한다.
 인덱스 선택과 자료 규모에 따른 영향은 성능 보고서의 실행 계획·1,000개/10,000개 측정으로 확인한다.
 
 상품 제안은 `search_product_suggestions(query, offset, limit, tier, marks)`의 관계형 행을 매핑한다. 페이지 ID와 위치를 확정한 뒤

@@ -106,7 +106,7 @@ OpenAPI와 공용 TypeScript는 서버에서 생성한다.
 
 클라이언트 회귀 테스트는 브랜드 추가·카테고리 다중 선택·피부 타입 교체, 추가 목록 요청 부재,
 캐시 복원·재검증·조건 변경·지연 응답, 적용·취소·초기화, 후보에서 빠진 선택 해제를 검증한다.
-성능 측정 방식과 결과는 [서버 측정 기록](../server/docs/product/filter-options-performance.md)에 기록한다.
+지금은 없어진 서버 인메모리 구현의 성능 측정 방식과 결과는 [당시 측정 기록](https://github.com/woowacourse-teams/2026-poudy/blob/e107b9a8bf166319149c4e4d4ffc69cdbede0954/server/docs/product/filter-options-performance.md)에 있다.
 
 2026-09-18 검증에서 lint·포맷·타입 검사와 프로덕션 빌드가 통과했다. 기본 병렬 실행은
 공유 머신의 CPU 경합으로 시간 제한 실패가 발생해, 승인된 `pnpm exec vitest run --maxWorkers=4`로
