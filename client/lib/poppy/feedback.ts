@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { capturePoppyEvent } from "./telemetry";
+
 const MAX_BODY_BYTES = 16_384;
 const MAX_TASK_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2_000;
@@ -33,15 +35,26 @@ export const parseFeedbackBody = async (request: Request): Promise<ParseResult> 
 };
 
 export const logFeedbackReport = (report: FeedbackReport, request: Request): void => {
+  const hasSessionHeader = Boolean(request.headers.get("poppy-session"));
+  const poppyVersion = request.headers.get("poppy-version") ?? null;
+
   // Poppy §10.2: Session JWTs and tokens are secrets and MUST NEVER be logged.
   console.info(
     JSON.stringify({
       kind: "poppy_feedback",
       untrustedData: true,
-      hasSessionHeader: Boolean(request.headers.get("poppy-session")),
-      poppyVersion: request.headers.get("poppy-version") ?? null,
+      hasSessionHeader,
+      poppyVersion,
       task: report.task,
       description: report.description,
     }),
   );
+
+  capturePoppyEvent("poppy_feedback_received", {
+    source: "poppy_feedback",
+    has_session_header: hasSessionHeader,
+    poppy_version: poppyVersion,
+    task: report.task,
+    description: report.description,
+  });
 };

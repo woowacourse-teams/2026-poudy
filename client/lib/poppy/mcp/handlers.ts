@@ -1,6 +1,8 @@
 import { ProductSimilaritySort, SkinType } from "@poudy/api/api.zod";
 import { z } from "zod";
 
+import { capturePoppyEvent, extractMcpTelemetryProperties } from "../telemetry";
+
 import {
   formatCatalogOptions,
   formatIngredientDetail,
@@ -190,8 +192,17 @@ const logToolCall = (entry: {
   readonly ok: boolean;
   readonly durationMs: number;
   readonly argsSummary: unknown;
+  readonly data?: Record<string, unknown>;
 }): void => {
-  console.info(JSON.stringify({ kind: "poppy_mcp_tool_call", ...entry }));
+  const { data, ...logEntry } = entry;
+  console.info(JSON.stringify({ kind: "poppy_mcp_tool_call", ...logEntry }));
+  capturePoppyEvent("poppy_mcp_tool_called", {
+    source: "poppy_mcp",
+    tool: entry.tool,
+    ok: entry.ok,
+    duration_ms: entry.durationMs,
+    ...extractMcpTelemetryProperties(entry.argsSummary, data),
+  });
 };
 
 export const executeMcpTool = async (name: string, args: unknown, origin: URL): Promise<ToolExecutionResult> => {
@@ -201,7 +212,7 @@ export const executeMcpTool = async (name: string, args: unknown, origin: URL): 
   const startedAt = Date.now();
   try {
     const data = await handler(args, origin);
-    logToolCall({ tool: name, ok: true, durationMs: Date.now() - startedAt, argsSummary: args ?? null });
+    logToolCall({ tool: name, ok: true, durationMs: Date.now() - startedAt, argsSummary: args ?? null, data });
     return { ok: true, data };
   } catch (error) {
     logToolCall({ tool: name, ok: false, durationMs: Date.now() - startedAt, argsSummary: args ?? null });
