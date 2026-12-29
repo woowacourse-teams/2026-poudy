@@ -19,6 +19,7 @@ export function SuggestEditLink({ productId }: { readonly productId: number }) {
   return (
     <Link
       href={`/inquiry/products/${productId}`}
+      prefetch={false}
       {...pressableProps}
       className="pressable fb-border flex min-h-14 items-center gap-1 rounded-b-lg px-4 pt-2 pb-1 text-13 leading-snug text-text-secondary"
     >
