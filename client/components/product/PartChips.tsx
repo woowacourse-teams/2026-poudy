@@ -210,7 +210,7 @@ export function PartChips({
                 part={part}
                 order={partOrder(index)}
                 selected={part.id === selectedId}
-                href={partHref(product.id, part.id)}
+                href={partHref(product.id, index === 0 ? undefined : part.id)}
                 onSelect={() => onSelect(part.id)}
                 onNavigate={onNavigate(part.id)}
               />

@@ -90,6 +90,7 @@ class ProductSimilarityQueryTest {
         mockMvc.perform(get("/api/products/90001/similarities").param("partId", "91001"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].partId").value(91002))
+            .andExpect(jsonPath("$.items[0].defaultPart").value(false))
             .andExpect(jsonPath("$.items[0].sharedIngredientGroups").isEmpty());
     }
 
@@ -104,6 +105,7 @@ class ProductSimilarityQueryTest {
             .andExpect(jsonPath("$.calculated").value(true))
             .andExpect(jsonPath("$.items[*].id", contains(90002)))
             .andExpect(jsonPath("$.items[0].partId").value(90002))
+            .andExpect(jsonPath("$.items[0].defaultPart").value(true))
             .andExpect(jsonPath("$.items[0].brand.name").value("검증브랜드"))
             .andExpect(jsonPath("$.items[0].similarityScore").doesNotExist());
     }

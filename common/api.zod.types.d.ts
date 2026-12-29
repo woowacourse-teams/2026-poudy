@@ -617,6 +617,10 @@ export type SimilarProductResponse = {
    */
   partId: number;
   /**
+   * 대상 구성품이 그 제품의 기본(첫 번째) 구성품인지 여부
+   */
+  defaultPart?: boolean;
+  /**
    * 대상 구성품에 빠른 제외 성분군 6종 중 하나라도 포함되어 있는지
    */
   containsExcludedIngredient: boolean;
