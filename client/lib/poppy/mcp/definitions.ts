@@ -72,7 +72,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "search_products",
     description:
-      "Search Korean cosmetics on Poudy by keyword (product or brand name), category, skin type, included/excluded ingredients, quick-exclude caution groups, moisture/oil levels, and sort order. Call list_catalog_options first if you need categoryIds, or search_ingredients first if you need ingredient IDs or group codes.",
+      "Search Korean cosmetics on Poudy by keyword (product or brand name), category, skin type, included/excluded ingredients, quick-exclude caution groups, moisture/oil levels, product marks (such as sunscreen UV filter types and Daiso), and sort order. Call list_catalog_options first if you need categoryIds or the latest markGroups, or search_ingredients first if you need ingredient IDs or group codes.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
@@ -129,6 +129,12 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           type: "array",
           items: { type: "integer", minimum: 0, maximum: 3 },
           description: `Oil level filter. ${SENSORY_SCALE_DESCRIPTION}`,
+        },
+        marks: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Product mark codes. Common codes: UV filter types (OR within group) MINERAL (무기자차), ORGANIC (유기자차), HYBRID (혼합자차); product features (AND within group) EASY_WASH (이지워시), WATERPROOF (워터프루프), DAISO (다이소). Call list_catalog_options for the latest markGroups.",
         },
         sort: {
           type: "string",
@@ -242,7 +248,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "list_catalog_options",
     description:
-      "List valid Poudy categories (with child category IDs), skin type choices, and quick-exclude caution group codes for search_products.",
+      "List valid Poudy categories (with child category IDs), skin type choices, quick-exclude caution group codes, and product mark groups (such as UV filter types and product features) for search_products.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",

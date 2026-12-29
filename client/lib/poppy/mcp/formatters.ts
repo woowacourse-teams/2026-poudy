@@ -3,6 +3,7 @@ import type {
   IngredientDetailResponse,
   IngredientGroupListResponse,
   IngredientListResponse,
+  MarkGroupOptionResponse,
   ProductComparisonItemResponse,
   ProductDetailResponse,
   ProductPageResponse,
@@ -29,7 +30,7 @@ const sensoryLabelOf = (level: number | null): string | null =>
 const urlOf = (origin: URL, path: string): string => new URL(path, origin).toString();
 
 const ZERO_RESULTS_HINT =
-  "No matching products found. Try relaxing skinTypes or excludeCodes, widening moistureLevel/oilLevel, or calling search_ingredients to filter by an ingredient group (includeGroupCodes) instead of a single ingredient ID.";
+  "No matching products found. Try relaxing skinTypes, marks, or excludeCodes, widening moistureLevel/oilLevel, or calling search_ingredients to filter by an ingredient group (includeGroupCodes) instead of a single ingredient ID.";
 
 export const formatSearchProducts = (page: ProductPageResponse, origin: URL) => ({
   totalCount: page.pagination.totalElements,
@@ -125,6 +126,7 @@ const formatComparedProduct = (entry: ComparedEntry, otherSets: readonly Map<num
     name: detail.name,
     brand: detail.brand.name,
     url: urlOf(origin, `/products/${detail.id}`),
+    marks: detail.marks.map((mark) => mark.name),
     variants: detail.variants.map((v) => ({ price: v.price, volume: `${v.volumeValue}${v.volumeUnit}` })),
     moistureLevel: moisture,
     moistureLabel: sensoryLabelOf(moisture),
@@ -242,11 +244,23 @@ const formatCategories = (categories: CategoryListResponse, origin: URL) =>
     })),
   }));
 
+const formatMarkGroups = (markGroups: readonly MarkGroupOptionResponse[]) =>
+  markGroups.map((group) => ({
+    code: group.code,
+    name: group.name,
+    options: group.options.map((option) => ({
+      code: option.code,
+      name: option.name,
+      productCount: option.productCount,
+    })),
+  }));
+
 export const formatCatalogOptions = (
   options: {
     readonly categories: CategoryListResponse;
     readonly skinOptions: SkinOptionsResponse;
     readonly excludeCodes: IngredientGroupListResponse;
+    readonly markGroups: readonly MarkGroupOptionResponse[];
   },
   origin: URL,
 ) => ({
@@ -257,4 +271,5 @@ export const formatCatalogOptions = (
     name: group.name,
     description: group.description,
   })),
+  markGroups: formatMarkGroups(options.markGroups),
 });
