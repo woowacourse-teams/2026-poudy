@@ -4,7 +4,7 @@ import { pick } from "./optional";
 /** 유수분(수분감·유분감) 0~3 단계의 표시 이름. 디자인의 유수분 시트와 같다. */
 export const LEVEL_LABELS = ["없음", "낮음", "보통", "높음"] as const;
 
-/** 단계 이름. 서버는 0.5 단위로 주므로 가까운 단계로 반올림한다(1.5 는 보통). */
+/** 단계 이름. 서버는 0~3 정수 단계로 준다. 정수가 아닌 값이 와도 가장 가까운 단계로 보여 준다. */
 export const levelLabel = (level: number): string => {
   const step = Math.round(level);
   return pick(step in LEVEL_LABELS, LEVEL_LABELS[step], LEVEL_LABELS[0]);

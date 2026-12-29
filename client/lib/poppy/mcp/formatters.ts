@@ -18,11 +18,8 @@ const DATA_DISCLAIMER =
 
 const SENSORY_LABELS: Readonly<Record<string, string>> = {
   "0": "없음",
-  "0.5": "없음~낮음",
   "1": "낮음",
-  "1.5": "낮음~보통",
   "2": "보통",
-  "2.5": "보통~높음",
   "3": "높음",
 };
 

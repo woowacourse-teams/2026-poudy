@@ -12,9 +12,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 public class MoistureLevelTest {
 
     @ParameterizedTest
-    @CsvSource({"0,0", "0.24,0", "0.25,0.5", "2.37,2.5", "2.74,2.5", "2.75,3", "3,3"})
-    @DisplayName("0부터 3까지의 값을 0.5 단위로 반올림한다")
-    public void roundsToHalfStep(double value, double expected) {
+    @CsvSource({"0,0", "0.4,0", "0.5,1", "1.4,1", "1.5,2", "2.3,2", "2.4,2", "2.5,3", "3,3"})
+    @DisplayName("0부터 3까지의 값을 가장 가까운 정수 단계로 반올림한다")
+    public void roundsToNearestLevel(double value, double expected) {
         assertThat(new MoistureLevel(value).value()).isEqualTo(expected);
     }
 

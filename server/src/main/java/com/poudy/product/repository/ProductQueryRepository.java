@@ -464,13 +464,13 @@ public class ProductQueryRepository {
         if (!query.moistureLevels().isEmpty()) {
             conditions += """
                 and exists (select 1 from unnest(cast(:moisture as double precision[])) level
-                    where sensory.moisture_level >= level - 0.25 and sensory.moisture_level < level + 0.25)
+                    where sensory.moisture_level >= level - 0.5 and sensory.moisture_level < level + 0.5)
                 """;
         }
         if (!query.oilLevels().isEmpty()) {
             conditions += """
                 and exists (select 1 from unnest(cast(:oil as double precision[])) level
-                    where sensory.oil_level >= level - 0.25 and sensory.oil_level < level + 0.25)
+                    where sensory.oil_level >= level - 0.5 and sensory.oil_level < level + 0.5)
                 """;
         }
         return conditions;

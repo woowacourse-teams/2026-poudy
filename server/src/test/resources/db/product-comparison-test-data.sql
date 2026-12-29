@@ -26,8 +26,8 @@ INSERT INTO product_variant (id, product_id, display_order, price, volume_value,
 
 INSERT INTO product_component (id, product_id, display_order, name, moisture_level, oil_level)
 OVERRIDING SYSTEM VALUE VALUES
-    (94101, 94001, 0, '1제', 0.24, 0.25),
-    (94102, 94001, 1, '2제', 2.24, 2.75),
+    (94101, 94001, 0, '1제', 0.4, 0.5),
+    (94102, 94001, 1, '2제', 2.4, 2.5),
     (94103, 94001, 2, '3제', 1.5, 1),
     (94104, 94002, 0, NULL, 1, 0),
     (94105, 94003, 0, NULL, NULL, NULL),

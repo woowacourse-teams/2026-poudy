@@ -29,7 +29,7 @@ Use the Poudy MCP server (\`{{ORIGIN}}/mcp\`) to answer Korean cosmetic ingredie
 ### 3. Search products by skin type, included ingredients, or excluded ingredients
 1. Call \`list_catalog_options\` to obtain valid \`categoryIds\` when filtering by product category.
 2. Call \`search_ingredients\` to resolve Korean or English ingredient names into \`ingredientId\` or ingredient group \`code\` values. When a matching group exists for a broad family (such as hyaluronic acid or ceramides), prefer \`includeGroupCodes\` / \`excludeGroupCodes\` so derivative ingredients are matched; use \`includeIngredientIds\` / \`excludeIngredientIds\` only for one specific INCI ingredient.
-3. Call \`search_products\` combining the resolved IDs, codes, unified \`skinTypes\`, 0.5-step \`moistureLevel\`/\`oilLevel\`, and sort order.
+3. Call \`search_products\` combining the resolved IDs, codes, unified \`skinTypes\`, integer (0-3) \`moistureLevel\`/\`oilLevel\`, and sort order.
 
 ### 4. Look up a single cosmetic ingredient
 1. Call \`search_ingredients\` with the Korean or English name to get its \`ingredientId\`.

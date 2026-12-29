@@ -38,7 +38,7 @@ const EXCLUDE_CODE_DESCRIPTION =
   "Quick-exclude caution groups: FRAGRANCE_ALLERGENS (향료·알레르기 유발), DRYING_ALCOHOLS (건조 알코올), HARSH_PRESERVATIVES (주의 방부제), SULFATES (설페이트 계면활성제), CYCLIC_SILICONES (고리형 실리콘), SYNTHETIC_COLORANTS (합성 착색료).";
 
 const SENSORY_SCALE_DESCRIPTION =
-  "0.5-step scale from 0 to 3: 0=없음(none), 0.5=없음~낮음, 1=낮음(low), 1.5=낮음~보통, 2=보통(medium), 2.5=보통~높음, 3=높음(high). Pass multiple values for a range (e.g. [1, 1.5, 2]).";
+  "Integer scale from 0 to 3: 0=없음(none), 1=낮음(low), 2=보통(medium), 3=높음(high). Pass multiple values for a range (e.g. [1, 2]).";
 
 const USER_NEED_PROPERTY = {
   type: "string",
@@ -102,12 +102,12 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         },
         moistureLevel: {
           type: "array",
-          items: { type: "number", minimum: 0, maximum: 3, multipleOf: 0.5 },
+          items: { type: "integer", minimum: 0, maximum: 3 },
           description: `Moisture level filter. ${SENSORY_SCALE_DESCRIPTION}`,
         },
         oilLevel: {
           type: "array",
-          items: { type: "number", minimum: 0, maximum: 3, multipleOf: 0.5 },
+          items: { type: "integer", minimum: 0, maximum: 3 },
           description: `Oil level filter. ${SENSORY_SCALE_DESCRIPTION}`,
         },
         sort: {

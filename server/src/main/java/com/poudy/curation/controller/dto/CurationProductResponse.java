@@ -16,8 +16,8 @@ public record CurationProductResponse(
     @Schema(description = "제품 가격 (원)", nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, example = "18000") Long price,
     @NotNull @Schema(description = "제품 용량 값", example = "200") BigDecimal volumeValue,
     @NotNull @Schema(description = "제품 용량 단위", example = "ml") String volumeUnit,
-    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, description = "수분감 단계 (0~3, 0.5 단위)", example = "2.5", multipleOf = 0.5) Double moistureLevel,
-    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, description = "유분감 단계 (0~3, 0.5 단위)", example = "1", multipleOf = 0.5) Double oilLevel) {
+    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, description = "수분감 단계 (0~3 정수)", example = "2", multipleOf = 1) Double moistureLevel,
+    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, description = "유분감 단계 (0~3 정수)", example = "1", multipleOf = 1) Double oilLevel) {
 
     public static CurationProductResponse from(Product product) {
         ProductVariant variant = product.representativeVariant();

@@ -30,7 +30,7 @@ import { EMPTY_FILTER, SENSITIVE, SORTS, type Filter } from "@/lib/domain/filter
 const PositiveInt = z.number().int().positive();
 const IdList = z.array(PositiveInt).max(20).optional();
 const CodeList = z.array(z.string().trim().min(1)).max(20).optional();
-const SensoryLevel = z.number().min(0).max(3).multipleOf(0.5);
+const SensoryLevel = z.number().int().min(0).max(3);
 const UserNeed = z.string().trim().min(1).max(200);
 
 const SearchProductsSchema = z.object({
@@ -42,8 +42,8 @@ const SearchProductsSchema = z.object({
   excludeCodes: z.array(ExcludeCode).max(6).optional(),
   includeGroupCodes: CodeList,
   excludeGroupCodes: CodeList,
-  moistureLevel: z.array(SensoryLevel).max(7).optional(),
-  oilLevel: z.array(SensoryLevel).max(7).optional(),
+  moistureLevel: z.array(SensoryLevel).max(4).optional(),
+  oilLevel: z.array(SensoryLevel).max(4).optional(),
   sort: z.enum(SORTS).optional(),
   page: PositiveInt.optional(),
   size: z.number().int().min(1).max(20).optional(),

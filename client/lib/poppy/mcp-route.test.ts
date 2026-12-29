@@ -25,7 +25,7 @@ const makeProductDetail = (
     marks: [{ code: "VEGAN", name: "비건" }],
     imageUrl: "https://example.com/p.png",
     variants: [{ id: 1, price: 20000, volumeValue: 50, volumeUnit: "ml", status: "ACTIVE" }],
-    moistureLevel: 2.5,
+    moistureLevel: 3,
     oilLevel: 1,
     sensitiveSkin: true,
     productParts: [{ id: id * 10, name: null, cautionCount: 0 }],
@@ -145,11 +145,11 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
     ]);
     expect(data.products[1].uniqueIngredients.map((i: { koreanName: string }) => i.koreanName)).toEqual(["판테놀"]);
     expect(data.products[0].url).toBe("https://poudy.site/products/1");
-    expect(data.products[0].moistureLabel).toBe("보통~높음");
+    expect(data.products[0].moistureLabel).toBe("높음");
     expect(data.products[0].oilLabel).toBe("낮음");
   });
 
-  it("maps unified skinTypes including SENSITIVE and 0.5-step sensory levels in search_products", async () => {
+  it("maps unified skinTypes including SENSITIVE and integer sensory levels in search_products", async () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://poudy.site");
     vi.spyOn(console, "info").mockImplementation(() => {});
     const fetchSpy = vi.spyOn(productsApi, "fetchProducts").mockResolvedValue({
@@ -166,8 +166,8 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
         arguments: {
           skinTypes: ["OILY", "SENSITIVE"],
           excludeCodes: ["FRAGRANCE_ALLERGENS"],
-          moistureLevel: [0.5, 1.5, 2.5],
-          oilLevel: [0, 0.5],
+          moistureLevel: [1, 2, 3],
+          oilLevel: [0, 1],
           userNeed: "지성 민감 피부 무향 가벼운 수분 제품 탐색",
         },
       },
@@ -180,10 +180,26 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
         skinTypes: ["OILY"],
         sensitiveSkin: true,
         excludeCodes: ["FRAGRANCE_ALLERGENS"],
-        moistureLevel: [0.5, 1.5, 2.5],
-        oilLevel: [0, 0.5],
+        moistureLevel: [1, 2, 3],
+        oilLevel: [0, 1],
       }),
     );
+  });
+
+  it("rejects sensory levels that are not integers in search_products", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(productsApi, "fetchProducts");
+
+    const res = await postRpc({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: { name: "search_products", arguments: { moistureLevel: [2.5], userNeed: "촉촉한 제품 탐색" } },
+    });
+    const body = await res.json();
+
+    expect(body.error ?? body.result.isError).toBeTruthy();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("includes group priority hint and ingredientCount when search_ingredients matches ingredient groups", async () => {

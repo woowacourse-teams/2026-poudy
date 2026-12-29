@@ -79,7 +79,7 @@ class ProductComparisonTest {
             .andExpect(jsonPath("$.items[1].productParts[*].id", contains(94101, 94102, 94103)))
             .andExpect(jsonPath("$.items[1].selectedPart.id").value(94101))
             .andExpect(jsonPath("$.items[1].selectedPart.moistureLevel").value(0.0))
-            .andExpect(jsonPath("$.items[1].selectedPart.oilLevel").value(0.5));
+            .andExpect(jsonPath("$.items[1].selectedPart.oilLevel").value(1.0));
     }
 
     @Test
@@ -99,7 +99,7 @@ class ProductComparisonTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"94101,0.0,0.5", "94102,2.0,3.0", "94103,1.5,1.0"})
+    @CsvSource({"94101,0.0,1.0", "94102,2.0,3.0", "94103,2.0,1.0"})
     @DisplayName("1·2·3제의 선택과 유수분이 일치하고 기존 상세는 첫 구성품 값을 유지한다")
     void selectsEachPartWithItsSensory(String partId, double moisture, double oil) throws Exception {
         mockMvc.perform(get(PATH).param("productIds", "94001").param("partIds[94001]", partId))
@@ -110,7 +110,7 @@ class ProductComparisonTest {
         mockMvc.perform(get("/api/products/94001").param("partId", partId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.moistureLevel").value(0.0))
-            .andExpect(jsonPath("$.oilLevel").value(0.5));
+            .andExpect(jsonPath("$.oilLevel").value(1.0));
     }
 
     @Test
