@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 @DisplayName("HEIC 이미지 디코더")
-// 라이선스가 외부에 있는 HEIC 파일은 저장소에 넣지 않는다. 실제 변환은 직접 찍은 사진으로 배포 환경에서 확인한다.
 class HeicImageDecoderTest {
 
     @Test

@@ -27,8 +27,6 @@ public class SearchKeywordService {
         this.search = search;
     }
 
-    // 결과가 없는 검색어는 저장하지 않고 제품 검색 로그의 NO_RESULT로 조사한다.
-    // 숫자 길이로 전화번호를 거르는 검사는 상품번호 검색까지 막으므로 두지 않는다.
     public void record(SearchKeyword keyword) {
         if (!search.hasResults(keyword.text())) {
             return;

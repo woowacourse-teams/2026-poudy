@@ -23,7 +23,6 @@ public final class KeywordBuckets {
         store.increase(currentBucketStart(), normalizedQuery);
     }
 
-    // 진행 중인 칸은 뺀다. 넣으면 검색할 때마다 순위가 바뀌어 칸 경계마다 한 번만 계산할 수 없다.
     public KeywordBucketView view() {
         Instant latestStart = currentBucketStart();
         store.removeBefore(window.retainedStart(latestStart));

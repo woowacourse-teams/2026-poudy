@@ -11,7 +11,6 @@ import software.amazon.awssdk.services.s3.S3Client;
 @Configuration
 public class S3Config {
 
-    // nginx의 기본 응답 제한 30초보다 먼저 실패해, S3 장애가 요청 스레드를 오래 붙잡지 않게 한다.
     static final Duration API_CALL_TIMEOUT = Duration.ofSeconds(15);
     static final Duration API_CALL_ATTEMPT_TIMEOUT = Duration.ofSeconds(5);
 

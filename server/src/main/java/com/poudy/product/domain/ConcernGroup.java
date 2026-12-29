@@ -12,7 +12,6 @@ import java.util.stream.Collectors;
 
 public final class ConcernGroup {
 
-    // 개수와 정렬은 바뀔 수 있는 노출 정책이라 OpenAPI에 적지 않는다. 적으면 공통 생성물에도 개수 제한이 생긴다.
     private static final int MAX_VISIBLE_CONCERNS = 3;
 
     private final Concern concern;
