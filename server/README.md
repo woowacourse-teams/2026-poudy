@@ -9,7 +9,7 @@ Spring Boot 백엔드.
 | 개발 언어 | Java 21 LTS |
 | 프레임워크 | Spring Boot 4.1 |
 | 빌드 도구 | Gradle 9.2.1 (Wrapper) |
-| 데이터베이스 | PostgreSQL 15 이상, Spring Data JPA |
+| 데이터베이스 | PostgreSQL 15 이상, Spring JDBC |
 | 단위 테스트 | JUnit 6, Mockito 5 |
 | 통합 테스트 | Spring Boot Test |
 | API 문서 | OpenAPI / springdoc 3.1 (Swagger UI) |
