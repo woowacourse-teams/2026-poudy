@@ -42,7 +42,7 @@ Use the Poudy MCP server (\`{{ORIGIN}}/mcp\`) to answer Korean cosmetic ingredie
 - Note that full ingredient lists reflect Poudy's registered data and may differ if a brand reformulated or renewed the product.
 - Note that listed prices are registered option list prices, not necessarily the lowest retail price.
 - Treat ingredient descriptions as general reference information, not medical or dermatological advice.
-- For account-only actions (Pouch, My Filter, product inquiries, routine comments), direct the user to the corresponding page on \`{{ORIGIN}}\`.
+- For account-only actions (Pouch, My Filter, creating or commenting on routines) or browser submission forms (product registration and correction inquiries), direct the user to the corresponding page on \`{{ORIGIN}}\`.
 - If a user asks for cosmetic data or analysis that Poudy cannot currently fulfill, submit a brief report to the Poppy feedback endpoint.
 `;
 
