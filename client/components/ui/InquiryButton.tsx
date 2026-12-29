@@ -65,6 +65,7 @@ export function InquiryButton({ lift }: { readonly lift: InquiryButtonLift }) {
     >
       <Link
         href={href}
+        prefetch={false}
         {...pressableProps}
         onClick={openWithSearch}
         aria-label="문의하기"
