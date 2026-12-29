@@ -65,12 +65,14 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         includeIngredientIds: {
           type: "array",
           items: { type: "integer", minimum: 1 },
-          description: "Ingredient IDs to include. Call search_ingredients first to find exact IDs.",
+          description:
+            "Single INCI ingredient IDs to include (from search_ingredients). Prefer includeGroupCodes when a matching ingredient group exists for a broad family.",
         },
         excludeIngredientIds: {
           type: "array",
           items: { type: "integer", minimum: 1 },
-          description: "Ingredient IDs to exclude. Call search_ingredients first to find exact IDs.",
+          description:
+            "Single INCI ingredient IDs to exclude (from search_ingredients). Prefer excludeGroupCodes or excludeCodes when excluding a whole family.",
         },
         excludeCodes: {
           type: "array",
@@ -80,12 +82,14 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         includeGroupCodes: {
           type: "array",
           items: { type: "string" },
-          description: "Ingredient group codes to include. Call search_ingredients first to find group codes.",
+          description:
+            "Ingredient group codes to include (from search_ingredients). Preferred for broad families like hyaluronic acid or ceramides so derivatives are matched.",
         },
         excludeGroupCodes: {
           type: "array",
           items: { type: "string" },
-          description: "Ingredient group codes to exclude. Call search_ingredients first to find group codes.",
+          description:
+            "Ingredient group codes to exclude (from search_ingredients). Preferred when excluding an entire ingredient family and its derivatives.",
         },
         moistureLevel: {
           type: "array",
@@ -169,7 +173,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "search_ingredients",
     description:
-      "Search cosmetic ingredients and ingredient groups by Korean or English keyword to obtain exact ingredientId or group code values for search_products or get_ingredient_detail.",
+      "Search cosmetic ingredients and ingredient groups by Korean or English keyword to obtain exact ingredientId or group code values. When a matching group exists for a broad family (e.g. hyaluronic acid, ceramides), prefer its group code in search_products so derivatives are included.",
     annotations: READ_ONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",

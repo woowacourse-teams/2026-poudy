@@ -182,6 +182,9 @@ export const formatSimilarProducts = (productId: number, response: ProductSimila
   note: DATA_DISCLAIMER,
 });
 
+const GROUP_PRIORITY_HINT =
+  "Matching ingredient group(s) found. For broad family requests (e.g. 히알루론산, 세라마이드, 시카), prefer includeGroupCodes/excludeGroupCodes in search_products so derivatives are included; use includeIngredientIds/excludeIngredientIds only for one specific INCI ingredient.";
+
 export const formatIngredientSearch = (response: IngredientListResponse, origin: URL) => ({
   ingredients: response.items.map((item) => ({
     id: item.id,
@@ -195,9 +198,11 @@ export const formatIngredientSearch = (response: IngredientListResponse, origin:
   groups: response.groups.map((group) => ({
     code: group.code,
     name: group.name,
+    ingredientCount: group.ingredientIds.length,
     ingredientIds: group.ingredientIds,
     url: urlOf(origin, `/ingredient-groups/${encodeURIComponent(group.code)}`),
   })),
+  ...(response.groups.length > 0 ? { hint: GROUP_PRIORITY_HINT } : {}),
 });
 
 export const formatIngredientDetail = (detail: IngredientDetailResponse, origin: URL) => ({

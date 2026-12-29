@@ -185,6 +185,36 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
     );
   });
 
+  it("includes group priority hint and ingredientCount when search_ingredients matches ingredient groups", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://poudy.site");
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(productsApi, "fetchIngredientSuggestions").mockResolvedValue({
+      items: [
+        {
+          id: 4785,
+          koreanName: "하이알루로닉애씨드",
+          englishName: "Hyaluronic Acid",
+          formulationRoles: [],
+          skinEffects: [],
+          excludeGroups: [],
+          match: { field: "ALIAS", text: "히알루론산", startIndex: 0, endIndexExclusive: 5 },
+        },
+      ],
+      groups: [{ code: "HYALURONIC_ACID", name: "히알루론산", ingredientIds: [1149, 1264, 4785] }],
+    } as unknown as Awaited<ReturnType<typeof productsApi.fetchIngredientSuggestions>>);
+
+    const res = await postRpc({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/call",
+      params: { name: "search_ingredients", arguments: { keyword: "히알루론산" } },
+    });
+    const data = (await res.json()).result.structuredContent;
+
+    expect(data.groups[0].ingredientCount).toBe(3);
+    expect(data.hint).toContain("includeGroupCodes");
+  });
+
   it("omits ?partId= for default parts in find_similar_products and keeps it for non-default parts", async () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://poudy.site");
     vi.spyOn(console, "info").mockImplementation(() => {});
