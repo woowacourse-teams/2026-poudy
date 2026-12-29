@@ -176,7 +176,7 @@ export function PartTabs({
   const navigate = (partId: number) => {
     startTransition(() => {
       setShownId(partId);
-      router.replace(partHref(product.id, partId), { scroll: false });
+      router.replace(partHref(product.id, parts[0]?.id === partId ? undefined : partId), { scroll: false });
     });
   };
 
@@ -207,7 +207,7 @@ export function PartTabs({
           {parts.map((part, index) => (
             <Tab key={part.id} value={String(part.id)} asChild>
               <Link
-                href={partHref(product.id, part.id)}
+                href={partHref(product.id, index === 0 ? undefined : part.id)}
                 // 탭을 오가는 것은 화면을 옮기는 일이 아니다. 뒤로 가기가 탭을 되짚지 않고 이전 화면으로 가게 한다.
                 replace
                 scroll={false}

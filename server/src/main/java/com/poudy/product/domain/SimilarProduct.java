@@ -22,6 +22,10 @@ public final class SimilarProduct {
         return part.id();
     }
 
+    public boolean isDefaultPart() {
+        return product.firstPart().map(first -> first.hasId(part.id())).orElse(false);
+    }
+
     public UnitPrice unitPrice() {
         return product.unitPrice();
     }

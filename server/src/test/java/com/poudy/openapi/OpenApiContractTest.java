@@ -140,7 +140,11 @@ class OpenApiContractTest {
                 jsonPath("$.components.schemas.UnitPriceComparison.enum")
                     .value(contains("CHEAPER", "SAME", "MORE_EXPENSIVE", "UNAVAILABLE"))
             );
-        for (String field : new String[] {"unitPrice", "unitPriceDifferencePercent", "unitPriceComparison"}) {
+        for (String field : new String[] {
+                "defaultPart",
+                "unitPrice",
+                "unitPriceDifferencePercent",
+                "unitPriceComparison"}) {
             result.andExpect(jsonPath("$.components.schemas.SimilarProductResponse.properties." + field).exists())
                 .andExpect(jsonPath("$.components.schemas.SimilarProductResponse.required", not(hasItem(field))));
         }

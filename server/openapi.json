@@ -15323,6 +15323,10 @@
             "description": "유사도 계산에 사용된 대상 구성품 ID",
             "example": 473
           },
+          "defaultPart": {
+            "type": "boolean",
+            "description": "대상 구성품이 그 제품의 기본(첫 번째) 구성품인지 여부"
+          },
           "containsExcludedIngredient": {
             "type": "boolean",
             "description": "대상 구성품에 빠른 제외 성분군 6종 중 하나라도 포함되어 있는지"
