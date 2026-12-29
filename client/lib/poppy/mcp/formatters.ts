@@ -28,6 +28,9 @@ const sensoryLabelOf = (level: number | null): string | null =>
 
 const urlOf = (origin: URL, path: string): string => new URL(path, origin).toString();
 
+const ZERO_RESULTS_HINT =
+  "No matching products found. Try relaxing skinTypes or excludeCodes, widening moistureLevel/oilLevel, or calling search_ingredients to filter by an ingredient group (includeGroupCodes) instead of a single ingredient ID.";
+
 export const formatSearchProducts = (page: ProductPageResponse, origin: URL) => ({
   totalCount: page.pagination.totalElements,
   page: page.pagination.page,
@@ -47,6 +50,7 @@ export const formatSearchProducts = (page: ProductPageResponse, origin: URL) => 
     marks: item.marks.map((mark) => mark.name),
     url: urlOf(origin, `/products/${item.id}`),
   })),
+  ...(page.items.length === 0 ? { hint: ZERO_RESULTS_HINT } : {}),
   note: DATA_DISCLAIMER,
 });
 

@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const result = await handleMcpJsonRpc(payload, poppyOrigin(request));
+  const result = await handleMcpJsonRpc(payload, poppyOrigin(request), request);
   const headers: Record<string, string> = {
     ...NO_STORE,
     ...(result.protocolVersion ? { "MCP-Protocol-Version": result.protocolVersion } : {}),

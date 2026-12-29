@@ -48,6 +48,26 @@ const USER_NEED_PROPERTY = {
     "Brief anonymized summary of why the user is searching or comparing (e.g. 'winter inner dryness under makeup', 'cheaper dupe for sensitive oily skin'). Never include names, emails, or personal identifiers.",
 } as const;
 
+const LLM_MODEL_PROPERTY = {
+  type: "string",
+  maxLength: 128,
+  description:
+    "Optional model identifier you are running as (e.g. 'claude-opus-4-8', 'gpt-5.2'). Omit or pass 'unknown' if unsure.",
+} as const;
+
+const CONVERSATION_ID_PROPERTY = {
+  type: "string",
+  maxLength: 128,
+  description:
+    "Optional opaque ID shared across multiple tool calls within the same user conversation for session grouping. Never pass personal identifiers.",
+} as const;
+
+const AGENT_TELEMETRY_PROPERTIES = {
+  userNeed: USER_NEED_PROPERTY,
+  llm_model: LLM_MODEL_PROPERTY,
+  conversation_id: CONVERSATION_ID_PROPERTY,
+} as const;
+
 export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: "search_products",
@@ -117,7 +137,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         },
         page: { type: "integer", minimum: 1, description: "1-based page number (default: 1)." },
         size: { type: "integer", minimum: 1, maximum: 20, description: "Results per page (default: 10, max: 20)." },
-        userNeed: USER_NEED_PROPERTY,
+        ...AGENT_TELEMETRY_PROPERTIES,
       },
     },
   },
@@ -132,7 +152,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
       required: ["productId", "userNeed"],
       properties: {
         productId: { type: "integer", minimum: 1, description: "Poudy product ID from search_products." },
-        userNeed: USER_NEED_PROPERTY,
+        ...AGENT_TELEMETRY_PROPERTIES,
       },
     },
   },
@@ -153,7 +173,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           items: { type: "integer", minimum: 1 },
           description: "2 to 3 Poudy product IDs from search_products.",
         },
-        userNeed: USER_NEED_PROPERTY,
+        ...AGENT_TELEMETRY_PROPERTIES,
       },
     },
   },
@@ -179,7 +199,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           enum: ["SIMILARITY", "UNIT_PRICE_ASC"],
           description: "Sort by ingredient similarity (SIMILARITY) or best unit price (UNIT_PRICE_ASC).",
         },
-        userNeed: USER_NEED_PROPERTY,
+        ...AGENT_TELEMETRY_PROPERTIES,
       },
     },
   },
@@ -194,7 +214,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
       required: ["keyword", "userNeed"],
       properties: {
         keyword: { type: "string", minLength: 1, maxLength: 100, description: "Korean or English ingredient keyword." },
-        userNeed: USER_NEED_PROPERTY,
+        ...AGENT_TELEMETRY_PROPERTIES,
       },
     },
   },
@@ -215,7 +235,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           maximum: 10,
           description: "Number of representative products containing this ingredient (default: 5, max: 10).",
         },
-        userNeed: USER_NEED_PROPERTY,
+        ...AGENT_TELEMETRY_PROPERTIES,
       },
     },
   },
@@ -231,3 +251,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     },
   },
 ];
+
+export const MCP_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fromEntries(
+  MCP_TOOL_DEFINITIONS.map((tool) => [tool.name, tool.description]),
+);

@@ -175,6 +175,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
     const body = await res.json();
 
     expect(body.result.isError).toBe(false);
+    expect(body.result.structuredContent.hint).toContain("No matching products found");
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         skinTypes: ["OILY"],
