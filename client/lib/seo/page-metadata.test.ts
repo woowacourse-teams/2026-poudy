@@ -156,7 +156,12 @@ describe("공유 메타데이터", () => {
     expect(rootMetadata.title).toBe(SITE_TITLE);
     expect(rootMetadata.description).toBe(SITE_DESCRIPTION);
     expect(rootMetadata.verification).toEqual({
-      other: { "naver-site-verification": "f61dfe971733b0d1d2e8b1a8e3cda559b5b62264" },
+      other: {
+        "naver-site-verification": [
+          "f61dfe971733b0d1d2e8b1a8e3cda559b5b62264",
+          "795aee831f0cd42577cd0bd2f3ee6a489ed48331",
+        ],
+      },
     });
     expect(rootMetadata.openGraph).toMatchObject({
       title: SITE_TITLE,

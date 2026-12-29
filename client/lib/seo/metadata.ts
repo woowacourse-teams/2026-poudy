@@ -4,8 +4,11 @@ import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, searchEnginesAllowed, siteUrl 
 
 import { FIRST_PAGE } from "@/lib/domain/filter";
 
-/** 네이버 서치어드바이저가 사이트 소유를 확인하는 값. 소스에 드러나도 도메인 밖에서는 쓸 수 없다. */
-const NAVER_SITE_VERIFICATION = "f61dfe971733b0d1d2e8b1a8e3cda559b5b62264";
+/** 네이버 서치어드바이저가 사이트 소유를 확인하는 값. 계정마다 발급되므로 함께 둔다. 소스에 드러나도 도메인 밖에서는 쓸 수 없다. */
+const NAVER_SITE_VERIFICATIONS: readonly string[] = [
+  "f61dfe971733b0d1d2e8b1a8e3cda559b5b62264",
+  "795aee831f0cd42577cd0bd2f3ee6a489ed48331",
+];
 
 type Robots = NonNullable<Metadata["robots"]>;
 
@@ -65,7 +68,7 @@ export const rootMetadata = (): Metadata => ({
   metadataBase: siteUrl(),
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
-  verification: { other: { "naver-site-verification": NAVER_SITE_VERIFICATION } },
+  verification: { other: { "naver-site-verification": [...NAVER_SITE_VERIFICATIONS] } },
   openGraph,
   twitter,
   robots: defaultRobots(),
