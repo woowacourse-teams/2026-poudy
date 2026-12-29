@@ -32,6 +32,7 @@ public class SearchKeywordController {
         return RankingsResponse.from(service.rankings());
     }
 
+    // 제품 목록 요청에서 세지 않는다. 정렬이나 필터를 바꿀 때마다 첫 페이지를 다시 불러 검색 한 번이 여러 번 집계된다.
     @Operation(summary = "검색어 집계", description = "제출한 검색어를 인기 검색어 집계에 더한다. 지금 상품이 검색되지 않는 검색어는 세지 않는다.")
     @ApiResponse(responseCode = "204", description = "요청을 처리함")
     @PostMapping

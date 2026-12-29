@@ -515,6 +515,7 @@ public class ProductQueryRepository {
         return "coalesce(views.view_count, 0) desc";
     }
 
+    // ml과 g는 환산하지 않고 가격을 용량 수치로 나눈 값끼리 비교한다. ea와 용량 0은 정렬 방향과 상관없이 마지막이다.
     private static String unitPriceOrder(String direction) {
         return "case when v.price is null or v.volume_unit = 'ea' or v.volume_value = 0 then 1 else 0 end asc, "
             + "case when v.volume_unit <> 'ea' and v.volume_value > 0 "

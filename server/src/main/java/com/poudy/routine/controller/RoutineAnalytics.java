@@ -18,6 +18,7 @@ public class RoutineAnalytics {
         this.capture = capture;
     }
 
+    // 루틴 이름, 메모, 댓글, 이메일은 분석 도구로 보내지 않는다.
     public void committed(long memberId, String action, RoutineResponse routine) {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
             return;

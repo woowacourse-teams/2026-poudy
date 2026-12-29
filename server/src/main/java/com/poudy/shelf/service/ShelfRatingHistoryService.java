@@ -36,6 +36,7 @@ public class ShelfRatingHistoryService {
         this.clock = clock;
     }
 
+    // 기록 시각은 날짜까지만 남긴다. 탈퇴 뒤 회원 ID 없이 남는 기록을 접속 기록의 시각과 맞춰 회원을 찾지 못하게 하려는 것이다.
     // 평가를 저장한 트랜잭션 안에 세이브포인트를 두고 쓴다. 실패하면 이력 쓰기만 세이브포인트까지 되돌리고 예외를 던진다.
     @Transactional(propagation = Propagation.NESTED)
     public void record(long userId, long productId, ShelfUsageStatus usageStatus, Rating rating) {

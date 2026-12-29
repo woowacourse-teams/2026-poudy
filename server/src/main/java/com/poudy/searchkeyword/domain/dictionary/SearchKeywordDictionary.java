@@ -40,6 +40,7 @@ public final class SearchKeywordDictionary {
         );
     }
 
+    // 등록한 표현과 전체가 일치할 때만 연결한다. 짧은 부분어는 검색 결과가 하나뿐이어도 그 제품을 찾는 뜻이라고 볼 수 없다.
     public Optional<DictionaryEntry> resolve(String normalizedQuery) {
         return Optional.ofNullable(expressions.get(matchKey(normalizedQuery)));
     }
