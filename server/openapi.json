@@ -6864,10 +6864,10 @@
               "items": {
                 "type": "number",
                 "format": "double",
-                "example": 2.5,
+                "example": 2,
                 "maximum": 3,
                 "minimum": 0,
-                "multipleOf": 0.5
+                "multipleOf": 1
               },
               "uniqueItems": true
             }
@@ -6884,7 +6884,7 @@
                 "example": 1,
                 "maximum": 3,
                 "minimum": 0,
-                "multipleOf": 0.5
+                "multipleOf": 1
               },
               "uniqueItems": true
             }
@@ -7898,10 +7898,10 @@
               "items": {
                 "type": "number",
                 "format": "double",
-                "example": 2.5,
+                "example": 2,
                 "maximum": 3,
                 "minimum": 0,
-                "multipleOf": 0.5
+                "multipleOf": 1
               },
               "uniqueItems": true
             }
@@ -7918,7 +7918,7 @@
                 "example": 1,
                 "maximum": 3,
                 "minimum": 0,
-                "multipleOf": 0.5
+                "multipleOf": 1
               },
               "uniqueItems": true
             }
@@ -13339,11 +13339,11 @@
               "null"
             ],
             "format": "double",
-            "description": "수분감 단계 (0~3, 0.5 단위)",
-            "example": 2.5,
+            "description": "수분감 단계 (0~3 정수)",
+            "example": 2,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "oilLevel": {
             "type": [
@@ -13351,11 +13351,11 @@
               "null"
             ],
             "format": "double",
-            "description": "유분감 단계 (0~3, 0.5 단위)",
+            "description": "유분감 단계 (0~3 정수)",
             "example": 1,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "sensitiveSkin": {
             "type": "boolean",
@@ -14942,10 +14942,10 @@
               "null"
             ],
             "format": "double",
-            "example": 2.5,
+            "example": 2,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "oilLevel": {
             "type": [
@@ -14956,7 +14956,7 @@
             "example": 1,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "sensitiveSkin": {
             "type": "boolean",
@@ -15301,10 +15301,10 @@
               "null"
             ],
             "format": "double",
-            "example": 2.5,
+            "example": 2,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "oilLevel": {
             "type": [
@@ -15315,13 +15315,17 @@
             "example": 1,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "partId": {
             "type": "integer",
             "format": "int64",
             "description": "유사도 계산에 사용된 대상 구성품 ID",
             "example": 473
+          },
+          "defaultPart": {
+            "type": "boolean",
+            "description": "대상 구성품이 그 제품의 기본(첫 번째) 구성품인지 여부"
           },
           "containsExcludedIngredient": {
             "type": "boolean",
@@ -15607,11 +15611,11 @@
               "null"
             ],
             "format": "double",
-            "description": "수분감 단계 (0~3, 0.5 단위)",
-            "example": 2.5,
+            "description": "수분감 단계 (0~3 정수)",
+            "example": 2,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "oilLevel": {
             "type": [
@@ -15619,11 +15623,11 @@
               "null"
             ],
             "format": "double",
-            "description": "유분감 단계 (0~3, 0.5 단위)",
+            "description": "유분감 단계 (0~3 정수)",
             "example": 1,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           }
         },
         "required": [
@@ -15813,7 +15817,7 @@
             "format": "double",
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "oilLevel": {
             "type": [
@@ -15823,7 +15827,7 @@
             "format": "double",
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "cautionGroups": {
             "type": "array",
@@ -16751,11 +16755,11 @@
               "null"
             ],
             "format": "double",
-            "description": "수분감 단계 (0~3, 0.5 단위)",
-            "example": 2.5,
+            "description": "수분감 단계 (0~3 정수)",
+            "example": 2,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           },
           "oilLevel": {
             "type": [
@@ -16763,11 +16767,11 @@
               "null"
             ],
             "format": "double",
-            "description": "유분감 단계 (0~3, 0.5 단위)",
+            "description": "유분감 단계 (0~3 정수)",
             "example": 1,
             "maximum": 3,
             "minimum": 0,
-            "multipleOf": 0.5
+            "multipleOf": 1.0
           }
         },
         "required": [

@@ -268,11 +268,11 @@ export type ProductResponse = {
    */
   volumeUnit: string;
   /**
-   * 수분감 단계 (0~3, 0.5 단위)
+   * 수분감 단계 (0~3 정수)
    */
   moistureLevel: (number | null);
   /**
-   * 유분감 단계 (0~3, 0.5 단위)
+   * 유분감 단계 (0~3 정수)
    */
   oilLevel: (number | null);
   sensitiveSkin: boolean;
@@ -617,6 +617,10 @@ export type SimilarProductResponse = {
    */
   partId: number;
   /**
+   * 대상 구성품이 그 제품의 기본(첫 번째) 구성품인지 여부
+   */
+  defaultPart?: boolean;
+  /**
    * 대상 구성품에 빠른 제외 성분군 6종 중 하나라도 포함되어 있는지
    */
   containsExcludedIngredient: boolean;
@@ -724,11 +728,11 @@ export type ProductRankingProductResponse = {
    */
   price: (number | null);
   /**
-   * 수분감 단계 (0~3, 0.5 단위)
+   * 수분감 단계 (0~3 정수)
    */
   moistureLevel: (number | null);
   /**
-   * 유분감 단계 (0~3, 0.5 단위)
+   * 유분감 단계 (0~3 정수)
    */
   oilLevel: (number | null);
 }
@@ -964,11 +968,11 @@ export type CurationProductResponse = {
    */
   volumeUnit: string;
   /**
-   * 수분감 단계 (0~3, 0.5 단위)
+   * 수분감 단계 (0~3 정수)
    */
   moistureLevel: (number | null);
   /**
-   * 유분감 단계 (0~3, 0.5 단위)
+   * 유분감 단계 (0~3 정수)
    */
   oilLevel: (number | null);
 }

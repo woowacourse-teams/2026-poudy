@@ -4,7 +4,6 @@ public final class OilLevel {
 
     private static final double MINIMUM = 0;
     private static final double MAXIMUM = 3;
-    private static final double STEPS_PER_UNIT = 2;
 
     private final double value;
 
@@ -12,7 +11,7 @@ public final class OilLevel {
         if (value < MINIMUM || value > MAXIMUM) {
             throw new IllegalArgumentException("유분감 단계는 0부터 3까지여야 합니다.");
         }
-        this.value = Math.round(value * STEPS_PER_UNIT) / STEPS_PER_UNIT;
+        this.value = Math.round(value);
     }
 
     public double value() {

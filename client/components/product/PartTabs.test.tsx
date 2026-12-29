@@ -84,7 +84,7 @@ function Page() {
 }
 
 const respond = async (partId: number) => {
-  const href = `/products/1?partId=${partId}`;
+  const href = partId === PARTS[0].id ? "/products/1" : `/products/1?partId=${partId}`;
   await act(async () => responses.get(href)?.(productOf(partId)));
 };
 
@@ -118,7 +118,7 @@ describe("구성품을 바꾸는 동안(S50k)", () => {
 
     await press(tab(AQUA));
 
-    expect(router.replace).toHaveBeenCalledWith("/products/1?partId=11", { scroll: false });
+    expect(router.replace).toHaveBeenCalledWith("/products/1", { scroll: false });
     expect(tab(AQUA)).toHaveAttribute("aria-selected", "true");
     expect(tab(INTENSE)).toHaveAttribute("aria-selected", "false");
     expect(screen.getByRole("tabpanel", { name: AQUA }).parentElement).toHaveAttribute("aria-busy", "true");
@@ -177,7 +177,7 @@ describe("구성품을 바꾸는 동안(S50k)", () => {
 
     await press(within(panel()).getByRole("button", { name: "다시 시도" }));
     expect(router.replace).toHaveBeenCalledTimes(2);
-    expect(router.replace).toHaveBeenLastCalledWith("/products/1?partId=11", { scroll: false });
+    expect(router.replace).toHaveBeenLastCalledWith("/products/1", { scroll: false });
     // 다시 시도한 뒤에도 기다리면 안내와 버튼을 그대로 둔다.
     expect(within(panel()).getByRole("button", { name: "다시 시도" })).toBeInTheDocument();
 

@@ -277,7 +277,7 @@
               "datasourceUid": "prometheus",
               "model": {
                 "editorMode": "code",
-                "expr": "100 * (\n    1 - node_filesystem_avail_bytes{\n      environment=\"prod\",\n      job=\"integrations/unix\",\n      mountpoint=\"/\",\n      fstype!~\"tmpfs|overlay\"\n    }\n    /\n    node_filesystem_size_bytes{\n      environment=\"prod\",\n      job=\"integrations/unix\",\n      mountpoint=\"/\",\n      fstype!~\"tmpfs|overlay\"\n    }\n  )",
+                "expr": "100 * (\n    1 - node_filesystem_avail_bytes{\n      environment=~\"prod|shared\",\n      job=\"integrations/unix\",\n      mountpoint=\"/\",\n      fstype!~\"tmpfs|overlay\"\n    }\n    /\n    node_filesystem_size_bytes{\n      environment=~\"prod|shared\",\n      job=\"integrations/unix\",\n      mountpoint=\"/\",\n      fstype!~\"tmpfs|overlay\"\n    }\n  )",
                 "instant": true,
                 "intervalMs": 1000,
                 "legendFormat": "__auto",
@@ -346,7 +346,7 @@
         },
         {
           "uid": "afz8hk197tm2ob",
-          "title": "Backend Memory Usage High",
+          "title": "Server Memory Usage High",
           "condition": "C",
           "data": [
             {
@@ -358,7 +358,7 @@
               "datasourceUid": "prometheus",
               "model": {
                 "editorMode": "code",
-                "expr": "100 * (\n    1 - node_memory_MemAvailable_bytes{\n      environment=\"prod\",\n      job=\"integrations/unix\"\n    }\n    /\n    node_memory_MemTotal_bytes{\n      environment=\"prod\",\n      job=\"integrations/unix\"\n    }\n  )",
+                "expr": "100 * (\n    1 - node_memory_MemAvailable_bytes{\n      environment=~\"prod|shared\",\n      job=\"integrations/unix\"\n    }\n    /\n    node_memory_MemTotal_bytes{\n      environment=~\"prod|shared\",\n      job=\"integrations/unix\"\n    }\n  )",
                 "instant": true,
                 "intervalMs": 1000,
                 "legendFormat": "__auto",
@@ -428,7 +428,7 @@
         },
         {
           "uid": "efz8hvzpye0hsa",
-          "title": "Backend CPU Usage High",
+          "title": "Server CPU Usage High",
           "condition": "C",
           "data": [
             {
@@ -440,7 +440,7 @@
               "datasourceUid": "prometheus",
               "model": {
                 "editorMode": "code",
-                "expr": "100 * (\n    1 - avg by (instance) (\n      rate(node_cpu_seconds_total{\n        environment=\"prod\",\n        job=\"integrations/unix\",\n        mode=\"idle\"\n      }[5m])\n    )\n  )",
+                "expr": "100 * (\n    1 - avg by (instance) (\n      rate(node_cpu_seconds_total{\n        environment=~\"prod|shared\",\n        job=\"integrations/unix\",\n        mode=\"idle\"\n      }[5m])\n    )\n  )",
                 "instant": true,
                 "intervalMs": 1000,
                 "legendFormat": "__auto",
@@ -510,7 +510,7 @@
         },
         {
           "uid": "ag65yk7di1gjkf",
-          "title": "Backend Metrics Missing",
+          "title": "Server Metrics Missing",
           "condition": "C",
           "data": [
             {

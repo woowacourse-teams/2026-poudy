@@ -15,8 +15,8 @@ public record ProductComparisonPartResponse(
     @NotNull Long id,
     @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED) String name,
     @NotNull @Size(max = 3) @Schema(description = "선택 구성품의 피부 작용 상위 3개") List<ProductComparisonEffectResponse> skinEffects,
-    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, multipleOf = 0.5) Double moistureLevel,
-    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, multipleOf = 0.5) Double oilLevel,
+    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, multipleOf = 1) Double moistureLevel,
+    @DecimalMin("0") @DecimalMax("3") @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED, multipleOf = 1) Double oilLevel,
     @NotNull List<ProductComparisonCautionResponse> cautionGroups,
     @NotNull @Schema(description = "선택한 구성품의 내 필터 판정. GUEST: 비로그인, NO_FILTER: 저장된 제외 성분 없음, NO_MATCH: 구성품에 제외 성분 없음, MATCH: 구성품에 제외 성분 있음") ProductComparisonFilterStatus myFilterStatus,
     @NotNull List<IngredientNameResponse> myFilterIngredients) {

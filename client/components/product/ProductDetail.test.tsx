@@ -989,9 +989,10 @@ describe("구성품 탭", () => {
 
     const tabs = within(screen.getByRole("tablist", { name: "구성품" }));
 
-    expect(tabs.getByRole("tab", { name: "01 아쿠아 세럼, 주의 성분 없음" })).toHaveAttribute(
+    expect(tabs.getByRole("tab", { name: "01 아쿠아 세럼, 주의 성분 없음" })).toHaveAttribute("href", "/products/1");
+    expect(tabs.getByRole("tab", { name: "02 인텐스 크림, 주의 성분 있음" })).toHaveAttribute(
       "href",
-      "/products/1?partId=11",
+      "/products/1?partId=12",
     );
     expect(tabs.getByRole("tab", { name: "02 인텐스 크림, 주의 성분 있음" })).toHaveAttribute("aria-selected", "true");
     expect(tabs.getByRole("tab", { name: "01 아쿠아 세럼, 주의 성분 없음" })).toHaveAttribute("aria-selected", "false");
@@ -1010,9 +1011,10 @@ describe("구성품 탭", () => {
 
     const tabs = within(screen.getByRole("tablist", { name: "구성품" }));
 
-    expect(tabs.getByRole("tab", { name: "01 아쿠아 세럼, 주의 성분 없음" })).toHaveAttribute(
+    expect(tabs.getByRole("tab", { name: "01 아쿠아 세럼, 주의 성분 없음" })).toHaveAttribute("href", "/products/1");
+    expect(tabs.getByRole("tab", { name: "02 인텐스 크림, 주의 성분 있음" })).toHaveAttribute(
       "href",
-      "/products/1?partId=11",
+      "/products/1?partId=12",
     );
   });
 
@@ -1051,6 +1053,7 @@ describe("성분이 비슷한 제품", () => {
       moistureLevel: 2,
       oilLevel: 1,
       partId: 3,
+      defaultPart: true,
       containsExcludedIngredient: false,
       sharedIngredientGroups: [{ code: "HYALURONIC_ACID", name: "히알루론산" }],
     },
@@ -1067,6 +1070,7 @@ describe("성분이 비슷한 제품", () => {
       moistureLevel: 2,
       oilLevel: 1,
       partId: 21,
+      defaultPart: false,
       containsExcludedIngredient: true,
       sharedIngredientGroups: [],
     },
@@ -1093,6 +1097,7 @@ describe("성분이 비슷한 제품", () => {
 
     const section = within(screen.getByRole("heading", { name: "성분이 비슷한 제품" }).closest("section")!);
 
+    expect(section.getByRole("link", { name: /다이브인/ })).toHaveAttribute("href", "/products/3");
     expect(section.getByRole("link", { name: /어성초 77 수딩 토너/ })).toHaveAttribute("href", "/products/2?partId=21");
   });
 

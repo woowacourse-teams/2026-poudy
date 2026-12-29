@@ -2,6 +2,7 @@ package com.poudy.product.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -69,27 +71,49 @@ class ProductDatabaseQueryTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
     }
 
-    @Test
-    @DisplayName("수분감·유분감은 0.5 단위로 반올림한 단계로 응답하고 필터한다")
-    void filtersByRoundedHalfStep() throws Exception {
-        addComponents("(90002, 0, 2.37, 0.74), (90004, 0, 2.75, 0.25)");
+    @ParameterizedTest
+    @CsvSource({"0,0", "0.4,0", "0.5,1", "1.4,1", "1.5,2", "2.3,2", "2.4,2", "2.5,3", "3,3"})
+    @DisplayName("응답한 수분감·유분감 단계로 필터하면 그 제품이 나오고 다른 단계로는 나오지 않는다")
+    void filtersByDisplayedLevel(double stored, int displayed) throws Exception {
+        addComponents("(90002, 0, %s, %s)".formatted(stored, stored));
 
-        mockMvc.perform(get("/api/products/count").param("keyword", "검증토너").param("moistureLevel", "2"))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(0));
-        mockMvc.perform(get("/api/products/count").param("keyword", "검증토너").param("moistureLevel", "3"))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1));
-        mockMvc.perform(
-            get("/api/products").param("keyword", "검증토너").param("moistureLevel", "2.5").param("oilLevel", "0.5")
-        )
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.items[*].id").value(contains(90002)))
-            .andExpect(jsonPath("$.items[0].moistureLevel").value(2.5))
-            .andExpect(jsonPath("$.items[0].oilLevel").value(0.5));
+        for (String name : List.of("moistureLevel", "oilLevel")) {
+            for (int level = 0; level <= 3; level++) {
+                int expected = level == displayed ? 1 : 0;
+                mockMvc.perform(
+                    get("/api/products/count").param("keyword", "검증토너").param(name, String.valueOf(level))
+                )
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(expected));
+            }
+            mockMvc.perform(
+                get("/api/products").param("keyword", "검증토너").param(name, String.valueOf(displayed))
+            )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].id").value(contains(90002)))
+                .andExpect(jsonPath("$.items[0]." + name).value((double) displayed));
+        }
     }
 
     @ParameterizedTest
-    @CsvSource({"moistureLevel,1.2", "moistureLevel,3.5", "oilLevel,-0.5", "oilLevel,2.25"})
-    @DisplayName("0.5 단위가 아니거나 0~3 을 벗어난 수분감·유분감 필터는 400 으로 거절한다")
+    @ValueSource(strings = {"moistureLevel", "oilLevel"})
+    @DisplayName("여러 단계를 고르면 고른 단계의 구간에 드는 제품을 빠짐없이 찾는다")
+    void filtersByLevelRange(String name) throws Exception {
+        addComponents("(90001, 0, 1.4, 1.4), (90002, 0, 1.5, 1.5), (90003, 0, 2.4, 2.4), (90004, 0, 3, 3)");
+
+        mockMvc.perform(
+            get("/api/products").param("brandIds", "90000").param(name, "2", "3").param("sort", "CREATED_ASC")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[*].id").value(containsInAnyOrder(90002, 90003, 90004)));
+        mockMvc.perform(get("/api/products/count").param("brandIds", "90000").param(name, "2", "3"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(3));
+        mockMvc.perform(get("/api/products/count").param("brandIds", "90000").param(name, "0", "1", "2", "3"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(4));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"moistureLevel,1.2", "moistureLevel,4", "oilLevel,-1", "oilLevel,2.5"})
+    @DisplayName("정수가 아니거나 0~3 을 벗어난 수분감·유분감 필터는 400 으로 거절한다")
     void rejectsInvalidLevel(String name, String value) throws Exception {
         mockMvc.perform(get("/api/products").param(name, value))
             .andExpect(status().isBadRequest())

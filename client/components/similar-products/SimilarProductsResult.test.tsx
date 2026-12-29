@@ -130,19 +130,20 @@ describe("유사템 결과", () => {
           item({
             id: 22,
             partId: 202,
+            defaultPart: false,
             name: "아주 긴 이름의 제품과 여러 구성품이 있는 유사템",
             unitPrice: 1100,
             unitPriceComparison: "MORE_EXPENSIVE",
             unitPriceDifferencePercent: 10,
           }),
-          item({ id: 21, partId: 201 }),
+          item({ id: 21, partId: 201, defaultPart: true }),
         ])}
         sort="SIMILARITY"
       />,
     );
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/products/22?partId=202",
-      "/products/21?partId=201",
+      "/products/21",
     ]);
     expect(screen.getByText("ml당 1,100원")).toBeInTheDocument();
     expect(screen.getByText("10% 비쌈")).toBeInTheDocument();

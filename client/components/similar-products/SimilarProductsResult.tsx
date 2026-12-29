@@ -212,7 +212,7 @@ function ResultRow({
   const bySimilarity = sort === "SIMILARITY";
   return (
     <Link
-      href={partHref(product.id, product.partId)}
+      href={partHref(product.id, product.defaultPart ? undefined : product.partId)}
       entryPoint="similar_finder"
       featureContext={{ ...context, target_part_id: product.partId }}
       onNavigate={() =>
