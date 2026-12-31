@@ -25,10 +25,9 @@ describe("SuggestEditLink", () => {
     linkProps.length = 0;
     render(<SuggestEditLink productId={42} />);
 
-    expect(screen.getByRole("link", { name: "정보가 다르다면 수정을 제안해 주세요" })).toHaveAttribute(
-      "href",
-      "/inquiry/products/42",
-    );
+    const link = screen.getByRole("link", { name: "정보가 다르다면 수정을 제안해 주세요" });
+    expect(link).toHaveAttribute("href", "/inquiry/products/42");
+    expect(link).toHaveAttribute("rel", "nofollow");
     expect(linkProps.at(-1)).toEqual({ href: "/inquiry/products/42", prefetch: false });
   });
 });

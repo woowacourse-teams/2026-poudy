@@ -43,6 +43,9 @@ export const CRAWL_CASES = {
     "/products?includeIngredientIds=2&utm_source=x",
     "/products?page=2&includeIngredientIds=2",
     "/api/products?includeIngredientIds=2",
+    "/inquiry",
+    "/inquiry?from=/products/1",
+    "/inquiry/products/1",
     "/share/abc",
   ],
 };
