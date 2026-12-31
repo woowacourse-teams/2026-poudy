@@ -108,7 +108,7 @@ const readIds = (params: URLSearchParams, key: string): readonly number[] =>
 const readLevels = (params: URLSearchParams, key: "moistureLevel" | "oilLevel"): readonly number[] =>
   readIntegers(params, key)
     .filter((value) => PRODUCT_QUERY[key].unwrap().element.safeParse(value).success)
-    .toSorted((a, b) => a - b);
+    .sort((a, b) => a - b);
 
 const readStrings = (params: URLSearchParams, key: string): readonly string[] =>
   unique(

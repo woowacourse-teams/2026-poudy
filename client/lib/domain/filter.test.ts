@@ -60,6 +60,20 @@ describe("parseFilter", () => {
     expect(parse("moistureLevel=3&moistureLevel=0&moistureLevel=9").moistureLevel).toEqual([0, 3]);
   });
 
+  it("Array.prototype.toSorted 가 없는 구형 브라우저에서도 유수분 조건을 읽는다", () => {
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, "toSorted");
+    Object.defineProperty(Array.prototype, "toSorted", { value: undefined, configurable: true, writable: true });
+    try {
+      expect(parse("keyword=에스트라&moistureLevel=3&moistureLevel=1&oilLevel=2&oilLevel=0")).toMatchObject({
+        keyword: "에스트라",
+        moistureLevel: [1, 3],
+        oilLevel: [0, 2],
+      });
+    } finally {
+      if (original) Object.defineProperty(Array.prototype, "toSorted", original);
+    }
+  });
+
   it("알 수 없는 정렬은 기본값으로 되돌린다", () => {
     expect(parse("sort=UNKNOWN").sort).toBe(DEFAULT_SORT);
     expect(parse("sort=PRICE_DESC").sort).toBe("PRICE_DESC");
