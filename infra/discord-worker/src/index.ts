@@ -24,18 +24,15 @@ import { probeMonitoring } from "./monitoring-probe.ts";
 import { channelWebhookKey, hasValidNotifyToken, type NotifyPayload, notifySchema } from "./notify.ts";
 import { assertNever, type WorkerEnv, webhookKeyFor } from "./routing.ts";
 import {
-  commitKey,
-  mergeOutcome,
-  type PullRequestMessage,
-  pullRequestKey,
-  readCommitPullRequest,
-  readMessage,
-  type WorkflowOutcome,
-  writeCommitPullRequest,
-  writeMessage,
-} from "./workflow-group.ts";
+  DiscordWorkerState,
+  mergePullRequestOutcome,
+  readPullRequestMessage,
+  updatePullRequestMessageId,
+  writePullRequestMessage,
+} from "./worker-state.ts";
 
 export type { WorkerEnv } from "./routing.ts";
+export { DiscordWorkerState };
 
 type WorkerHandler = {
   readonly fetch: (request: Request, env: WorkerEnv) => Promise<Response>;
@@ -228,15 +225,13 @@ async function deliverPullRequest(
 ): Promise<Response> {
   const pullRequest = payload.pull_request;
   const repository = payload.repository.full_name;
-  const prKey = pullRequestKey(repository, pullRequest.number);
-  const previous = await readMessage(env.WORKFLOW_RUNS, prKey);
-  // 커밋을 푸시해도 KV 에 쓰지 않으므로 기록이 이전 커밋을 가리킬 수 있다. 그 커밋의 CI 결과를
+  const previous = await readPullRequestMessage(env.WORKER_STATE, repository, pullRequest.number);
+  // 커밋을 푸시해도 알림이 없으면 쓰지 않으므로 기록이 이전 커밋을 가리킬 수 있다. 그 커밋의 CI 결과를
   // 머지·리뷰 준비 알림에 싣지 않는다.
   const sameCommit = previous !== undefined && previous.head_sha === pullRequest.head.sha;
   const embed = pullRequestEmbed(payload, sameCommit ? previous.outcomes : []);
 
-  // 알림을 보내지 않는 이벤트(푸시, 레이블, 제목 수정 등)에서는 KV 에 쓰지 않는다.
-  // 무료 플랜의 쓰기는 하루 1,000번이라, 바뀐 것 없이 다시 쓰면 금방 바닥난다.
+  // 알림을 보내지 않는 이벤트(푸시, 레이블, 제목 수정 등)에서는 상태 저장소를 건드리지 않는다.
   // 새 커밋은 그 커밋의 CI 결과가 도착할 때 deliverWorkflowRun 이 이어 받는다.
   if (!embed) {
     return new Response("Ignored", { status: 200 });
@@ -244,14 +239,14 @@ async function deliverPullRequest(
 
   // 머지나 리뷰 준비 같은 다음 소식은 새 메시지로 알린다. 수정만 하면 알림이 울리지 않는다.
   // 머지하지 않은 닫힘만은 새로 알리지 않고, "새로운 Pull Request" 라고 적힌 기존 메시지를
-  // 조용히 고친다. KV 기록이 만료됐거나 메시지가 지워졌으면 그때만 새로 보낸다.
+  // 조용히 고친다. 기록이 만료됐거나 메시지가 지워졌으면 그때만 새로 보낸다.
   const result = isUnmergedClose(payload)
     ? await closePullRequestMessage(target, embed, previous?.messageId)
     : await sendDiscordEmbed(target.url, embed);
 
   // 닫힘도 기록한다. 닫힐 때 도는 워크플로의 결과가 메시지를 고칠 때 닫힘 제목을 지켜야 한다.
   if (result.kind === "delivered" && result.messageId) {
-    await writeMessage(env.WORKFLOW_RUNS, prKey, {
+    await writePullRequestMessage(env.WORKER_STATE, repository, {
       messageId: result.messageId,
       number: pullRequest.number,
       title_line: embed.title,
@@ -267,76 +262,9 @@ async function deliverPullRequest(
       // 새 커밋이 올라오면 이전 CI 결과는 더 이상 유효하지 않다.
       outcomes: sameCommit ? previous.outcomes : [],
     });
-
-    // 닫힐 때 도는 워크플로(Release Tag 등)가 이 PR 메시지를 찾아오도록 커밋에 번호를 남긴다.
-    if (payload.action === "closed") {
-      await writeCommitPullRequest(env.WORKFLOW_RUNS, commitKey(repository, pullRequest.head.sha), pullRequest.number);
-    }
   }
 
   return deliveryResponse(result, target.key);
-}
-
-// KV 에는 compare-and-swap 이 없다. 워크플로 두 개가 거의 동시에 끝나면 서로의 결과를
-// 덮어쓸 수 있어, 쓰기 직전에 다시 읽어 그 사이 들어온 결과와 합친다.
-async function mergeConcurrentOutcomes(
-  env: WorkerEnv,
-  prKey: string,
-  own: { readonly outcomes: readonly WorkflowOutcome[]; readonly run: WorkflowRunPayload["workflow_run"] },
-): Promise<readonly WorkflowOutcome[]> {
-  const latest = await readMessage(env.WORKFLOW_RUNS, prKey);
-
-  if (!latest || latest.head_sha !== own.run.head_sha) {
-    return own.outcomes;
-  }
-
-  return (
-    latest.outcomes
-      // 이 요청이 처리한 워크플로는 방금 값이 최신이므로 덮어쓰지 않는다.
-      .filter((outcome) => outcome.name !== own.run.name)
-      .reduce((accumulated, outcome) => mergeOutcome(accumulated, outcome), own.outcomes)
-  );
-}
-
-type PullRequestMessageLookup =
-  | { readonly kind: "unlinked" }
-  | { readonly kind: "superseded" }
-  | { readonly kind: "missing" }
-  | { readonly kind: "found"; readonly prKey: string; readonly stored: PullRequestMessage };
-
-// workflow_run 이 실어 온 PR 번호로 PR 메시지 기록을 찾는다. 닫힐 때 도는 워크플로는
-// pull_requests 가 비어 있어, 닫힐 때 커밋에 남겨 둔 번호로 찾는다.
-// 그래도 못 찾으면 fork 에서 온 PR 이다. fork PR 은 받지 않으므로 알리지 않는다.
-async function findPullRequestMessage(payload: WorkflowRunPayload, env: WorkerEnv): Promise<PullRequestMessageLookup> {
-  const run = payload.workflow_run;
-  const repository = payload.repository.full_name;
-
-  // PR 이 이미 다른 커밋을 가리키면 새 푸시로 밀려난 이전 커밋의 결과다. 대개 취소된 결과다.
-  if (run.pull_requests?.some((pullRequest) => pullRequest.head && pullRequest.head.sha !== run.head_sha)) {
-    return { kind: "superseded" };
-  }
-
-  const linked = (run.pull_requests ?? []).flatMap((pullRequest) =>
-    pullRequest.number === undefined ? [] : [pullRequest.number],
-  );
-  const numbers =
-    linked.length > 0 ? linked : [await readCommitPullRequest(env.WORKFLOW_RUNS, commitKey(repository, run.head_sha))];
-
-  // 한 커밋이 PR 여러 개에 걸리면 기록이 있는 PR 에 붙인다.
-  for (const number of numbers) {
-    if (number === undefined) {
-      continue;
-    }
-
-    const prKey = pullRequestKey(repository, number);
-    const stored = await readMessage(env.WORKFLOW_RUNS, prKey);
-
-    if (stored) {
-      return { kind: "found", prKey, stored };
-    }
-  }
-
-  return numbers.some((number) => number !== undefined) ? { kind: "missing" } : { kind: "unlinked" };
 }
 
 function lowerBound(kept: string | undefined, fallback: string | undefined): { readonly head_run_created_at?: string } {
@@ -345,27 +273,25 @@ function lowerBound(kept: string | undefined, fallback: string | undefined): { r
   return value ? { head_run_created_at: value } : {};
 }
 
-// 커밋을 푸시해도 KV 에는 쓰지 않으므로, 새 커밋은 그 커밋의 CI 결과가 처음 도착할 때 알게 된다.
-// 같은 커밋이면 그대로 두고, 나중에 만들어진 워크플로가 다른 커밋이면 이전 결과를 비우고
-// 그 커밋으로 옮긴다. 먼저 만들어진 워크플로가 다른 커밋이면 이전 커밋의 것이므로 버린다.
-function followCommit(
-  stored: PullRequestMessage,
-  run: WorkflowRunPayload["workflow_run"],
-): PullRequestMessage | undefined {
-  if (stored.head_sha === run.head_sha) {
-    return stored;
+async function patchOrRepostPullRequest(
+  message: { readonly number: number; readonly messageId: string },
+  embed: DiscordEmbed,
+  ctx: { readonly target: WebhookTarget; readonly env: WorkerEnv; readonly repo: string },
+): Promise<Response> {
+  const edited = await editDiscordEmbed(ctx.target.url, message.messageId, embed);
+  // 메시지가 지워졌으면 고칠 수 없으므로 새로 보낸다. 일시적 실패는 그대로 두어
+  // 같은 내용이 두 번 올라가지 않게 한다.
+  const result = edited.kind === "message-gone" ? await sendDiscordEmbed(ctx.target.url, embed) : edited;
+
+  if (edited.kind === "message-gone" && result.kind === "delivered" && result.messageId) {
+    await updatePullRequestMessageId(ctx.env.WORKER_STATE, {
+      repo: ctx.repo,
+      number: message.number,
+      messageId: result.messageId,
+    });
   }
 
-  if (stored.head_run_created_at && run.created_at && run.created_at < stored.head_run_created_at) {
-    return undefined;
-  }
-
-  return {
-    ...stored,
-    head_sha: run.head_sha,
-    ...(run.created_at ? { head_run_created_at: run.created_at } : {}),
-    outcomes: [],
-  };
+  return deliveryResponse(result, ctx.target.key);
 }
 
 // PR 에서 도는 CI 는 별도 알림을 만들지 않고 그 PR 메시지의 CI 줄만 고친다.
@@ -380,14 +306,29 @@ async function deliverWorkflowRun(
     return new Response("Ignored", { status: 200 });
   }
 
-  const found = await findPullRequestMessage(payload, env);
+  // PR 이 이미 다른 커밋을 가리키면 새 푸시로 밀려난 이전 커밋의 결과다. 대개 취소된 결과다.
+  if (run.pull_requests?.some((pullRequest) => pullRequest.head && pullRequest.head.sha !== run.head_sha)) {
+    return new Response("Ignored", { status: 200 });
+  }
 
-  if (found.kind === "unlinked" || found.kind === "superseded") {
+  const repository = payload.repository.full_name;
+  const numbers = (run.pull_requests ?? []).flatMap((pullRequest) =>
+    pullRequest.number === undefined ? [] : [pullRequest.number],
+  );
+  const merged = await mergePullRequestOutcome(env.WORKER_STATE, {
+    repo: repository,
+    numbers,
+    headSha: run.head_sha,
+    runCreatedAt: run.created_at,
+    outcome: { name: run.name, conclusion: run.conclusion, html_url: run.html_url },
+  });
+
+  if (merged.kind === "unlinked" || merged.kind === "superseded") {
     return new Response("Ignored", { status: 200 });
   }
 
   // 붙일 PR 메시지를 찾지 못하면 그 워크플로만 따로 알린다.
-  if (found.kind === "missing") {
+  if (merged.kind === "missing") {
     const embed = workflowRunEmbed(payload);
 
     return embed
@@ -395,35 +336,11 @@ async function deliverWorkflowRun(
       : new Response("Ignored", { status: 200 });
   }
 
-  const { prKey, stored } = found;
-  const current = followCommit(stored, run);
-
-  // 새 커밋이 올라온 뒤 늦게 도착한 이전 커밋의 결과로 PR 메시지를 되돌리지 않는다.
-  if (!current) {
-    return new Response("Ignored", { status: 200 });
-  }
-
-  const outcomes = mergeOutcome(current.outcomes, {
-    name: run.name,
-    conclusion: run.conclusion,
-    html_url: run.html_url,
+  return patchOrRepostPullRequest(merged.message, storedPullRequestEmbed(merged.message, payload), {
+    target,
+    env,
+    repo: repository,
   });
-  const updated = { ...current, outcomes };
-  const embed = storedPullRequestEmbed(updated, payload);
-  const edited = await editDiscordEmbed(target.url, current.messageId, embed);
-  // 메시지가 지워졌으면 고칠 수 없으므로 새로 보낸다. 일시적 실패는 그대로 두어
-  // 같은 내용이 두 번 올라가지 않게 한다.
-  const result = edited.kind === "message-gone" ? await sendDiscordEmbed(target.url, embed) : edited;
-
-  if (result.kind === "delivered") {
-    await writeMessage(env.WORKFLOW_RUNS, prKey, {
-      ...updated,
-      messageId: result.messageId ?? updated.messageId,
-      outcomes: await mergeConcurrentOutcomes(env, prKey, { outcomes, run }),
-    });
-  }
-
-  return deliveryResponse(result, target.key);
 }
 
 async function deliverParsedEvent(parsedEvent: ParsedGitHubEvent, env: WorkerEnv): Promise<Response> {

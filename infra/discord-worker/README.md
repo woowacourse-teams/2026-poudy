@@ -16,8 +16,8 @@ flowchart TD
   W -->|main 머지| PROD["#production"]
   W -->|PR| EDIT[PR 메시지에<br/>CI 결과 채움]
 
-  EDIT -.->|message_id| KV[(KV)]
-  PR -.->|message_id| KV
+  EDIT -.->|message_id| DO[(Durable Object<br/>SQLite)]
+  PR -.->|message_id| DO
   EDIT ==> PR
 
   style PR fill:#5865f2,color:#fff
@@ -72,50 +72,54 @@ feat : zod 스키마 생성 추가            ← 실제 PR 제목
 첫 줄에서 번호를, 그 뒤 첫 문장에서 제목을 가져옵니다. 머지 커밋이 아니면
 (예: `dev`에 직접 푸시) PR이 없으므로 커밋 제목만 싣습니다.
 
-## KV 네임스페이스
+## Durable Object 상태 저장소 (SQLite)
 
 PR 에서 도는 CI 는 별도 알림을 만들지 않고 **그 PR 알림 메시지에 CI 항목을 채워
 넣습니다.** PR 이벤트와 `workflow_run` 은 서로 다른 웹훅으로 따로 도착하므로,
 먼저 보낸 메시지의 `message_id` 를 기억해 두어야 나중에 찾아 고칠 수 있습니다.
 
-이미 만들어 둔 네임스페이스를 `wrangler.toml` 에 연결해 두었습니다. 새로 만들려면
-아래 명령을 쓰고 출력된 id 를 `kv_namespaces` 에 채웁니다.
-
-```bash
-npx wrangler kv namespace create WORKFLOW_RUNS
-```
+이전에는 Cloudflare KV 를 썼으나, KV 의 최종 일관성(최대 60초 전파 지연 및 미스
+negative caching) 때문에 PR 직후 15~30초 만에 끝나는 빠른 워크플로(`Retired Names`,
+`Commit Lint`, `PR Automation`)가 `message_id` 를 찾지 못해 별도 메시지로 분리되는
+문제가 있었습니다. 현재는 무료 플랜에서 강한 일관성(0ms 즉시 반영)과 직렬 처리를
+제공하는 SQLite 기반 Durable Object(`DiscordWorkerState`, `new_sqlite_classes`)를
+사용합니다. `wrangler deploy` 실행 시 자동으로 생성·마이그레이션됩니다.
 
 ```mermaid
 sequenceDiagram
   participant GH as GitHub
   participant W as Worker
-  participant KV
+  participant DO as Durable Object (SQLite)
   participant D as Discord
 
   GH->>W: pull_request (opened)
   W->>D: 메시지 전송
   D-->>W: message_id
-  W->>KV: PR 번호 키에 저장
+  W->>DO: pr_messages 저장 (PK: repo, pr_number / IDX: repo, head_sha)
 
-  Note over GH,D: 몇 분 뒤, 워크플로가 하나씩 끝난다
+  Note over GH,D: 몇 초~몇 분 뒤, 워크플로가 하나씩 또는 동시에 끝난다
 
-  GH->>W: workflow_run (Server CI, PR 번호 15)
-  W->>KV: pr:...#15 로 조회
-  KV-->>W: message_id
+  GH->>W: workflow_run (Retired Names, PR 번호 15)
+  W->>DO: 원자적 조회·병합 (즉시 히트)
+  DO-->>W: message_id + 병합된 CI 목록
   W->>D: 같은 메시지 수정 (CI 한 줄 추가)
 
   GH->>W: workflow_run (Client CI)
+  W->>DO: 원자적 조회·병합
+  DO-->>W: message_id + 병합된 CI 목록
   W->>D: 같은 메시지 수정 (CI 두 줄)
 ```
 
-기록은 PR 마다 하나(`pr:<저장소>#<번호>`)만 둡니다. 열린 PR 에서 도는 `workflow_run` 은
-`pull_requests` 에 PR 번호를 실어 오므로 그 번호로 기록을 찾습니다. 저장한 값은 3일 뒤
-만료됩니다.
+`pr_messages` 테이블은 PR 마다 한 행만 두고 두 개의 인덱스를 유지합니다.
 
-무료 플랜의 KV 쓰기는 하루 1,000번입니다. 그래서 **메시지를 보내거나 고칠 때만**
-KV 에 씁니다. 커밋 푸시(`synchronize`), 레이블, 제목 수정처럼 알림을 보내지 않는
-PR 이벤트에서는 쓰지 않습니다. 푸시가 몰린 날 이 이벤트들까지 쓰다가 한도를 넘긴 적이
-있습니다.
+- `PRIMARY KEY (repo, pr_number)`: 열린 PR 의 `workflow_run` (`pull_requests` 에 PR 번호 포함) 조회
+- `idx_pr_messages_sha (repo, head_sha)`: PR 이 닫힌 뒤 도는 워크플로(Release Tag, Client Preview Cleanup 등 `pull_requests` 가 빈 경우) 역조회
+
+별도의 역참조 키를 수동 관리할 필요가 없으며, 각 행은 3일 뒤 만료(`expires_at`)되어
+이후 쓰기 시 자동 정리됩니다.
+
+**메시지를 보내거나 고칠 때만** SQLite 에 씁니다. 커밋 푸시(`synchronize`), 레이블,
+제목 수정처럼 알림을 보내지 않는 PR 이벤트에서는 쓰지 않습니다.
 
 푸시할 때 쓰지 않으므로, 새 커밋은 그 커밋의 CI 결과가 처음 도착할 때 알게 됩니다.
 그때 이전 커밋의 CI 결과를 버리고 새로 쌓습니다.
@@ -131,35 +135,26 @@ PR 이벤트에서는 쓰지 않습니다. 푸시가 몰린 날 이 이벤트들
 
 머지·리뷰 준비 알림에는 기록의 커밋이 PR 의 지금 커밋과 같을 때만 CI 결과를 싣습니다.
 
-| 시점                        | KV 쓰기        | CI 결과                           |
-| --------------------------- | -------------- | --------------------------------- |
-| PR 열림 (sha `aaa`)         | 씀             | 비어 있음                         |
-| `aaa` 의 CI 완료            | 씀             | 쌓임                              |
-| 커밋 푸시 (sha `bbb`)       | 안 씀          | 그대로                            |
-| `bbb` 의 CI 가 처음 완료    | 씀             | `aaa` 결과를 **버리고** 새로 쌓임 |
-| 뒤늦게 도착한 `aaa` 의 결과 | 안 씀          | 무시                              |
-| 머지·닫힘                   | 씀 (+ 커밋 키) | 그대로                            |
+| 시점                        | SQLite 쓰기 | CI 결과                           |
+| --------------------------- | ----------- | --------------------------------- |
+| PR 열림 (sha `aaa`)         | 씀          | 비어 있음                         |
+| `aaa` 의 CI 완료            | 씀          | 쌓임                              |
+| 커밋 푸시 (sha `bbb`)       | 안 씀       | 그대로                            |
+| `bbb` 의 CI 가 처음 완료    | 씀          | `aaa` 결과를 **버리고** 새로 쌓임 |
+| 뒤늦게 도착한 `aaa` 의 결과 | 안 씀       | 무시                              |
+| 머지·닫힘                   | 씀          | 그대로                            |
 
-PR 이 닫힐 때 도는 워크플로(Release Tag, Client Preview Cleanup 등)는 이미 닫힌 PR 이라
-`pull_requests` 가 비어 있습니다. 그래서 닫힐 때만 커밋 키(`sha:<저장소>@<sha>`)에 PR 번호를
-남겨 두고, 이 워크플로들은 커밋으로 PR 번호를 찾아 머지·닫힘 메시지에 결과를 붙입니다.
-결과는 커밋 키가 아니라 PR 기록에 쌓습니다.
-
-fork 에서 온 PR 도 `pull_requests` 가 비어 있고 커밋 키도 없어 기록을 찾을 수 없습니다.
-fork PR 은 받지 않으므로 그 CI 결과는 알리지 않습니다.
+fork 에서 온 PR 은 `pull_requests` 가 비어 있고 저장된 커밋 행도 없어 기록을 찾을 수
+없습니다. fork PR 은 받지 않으므로 그 CI 결과는 알리지 않습니다.
 
 바인딩이 없거나 저장된 PR 메시지를 찾지 못하면 그 워크플로만 따로 알립니다.
 결과를 잃지는 않지만 PR 메시지에 모이지 않습니다.
 
 ### 동시에 끝나는 워크플로
 
-KV에는 compare-and-swap이 없어 워크플로 두 개가 거의 동시에 끝나면 서로의 결과를
-덮어쓸 수 있습니다. 쓰기 직전에 다시 읽어 그 사이 들어온 결과와 합쳐 대부분을
-막지만, 두 요청이 같은 순간에 읽고 쓰면 결과 하나가 빠질 수 있습니다.
-빠진 결과는 다음 워크플로가 끝날 때 다시 채워집니다.
-
-완전히 막으려면 PR마다 Durable Object로 읽기와 쓰기를 직렬화해야 합니다.
-실제로 결과가 빠지는 일이 잦아지면 그때 도입합니다.
+Durable Object 는 단일 인스턴스에서 SQLite 조회·병합·저장을 직렬로 실행합니다.
+워크플로 여러 개가 같은 순간에 끝나도 `/pr/merge-outcome` 에서 원자적으로 합쳐지므로
+서로의 결과를 덮어쓰지 않습니다.
 
 ## 워크플로가 직접 보내는 알림
 
@@ -272,7 +267,7 @@ curl --fail --silent --show-error \
 - `wrangler.toml`의 cron이 5분마다 `https://monitoring.poudy.site/api/health`를 부릅니다.
 - 10분 넘게 계속 실패하면 운영 채널에 `🚨 모니터링 서버 응답 없음`을 한 번 보냅니다. 다시 응답하면
   `✅ 모니터링 서버 회복`을 보냅니다. 10분 안에 돌아온 끊김은 알리지 않습니다.
-- KV에는 상태가 바뀔 때만 씁니다(`ops:monitoring-down`). 정상일 때는 쓰지 않습니다.
+- Durable Object 의 `ops_state` 테이블에는 상태가 바뀔 때만 씁니다(`ops:monitoring-down`). 정상일 때는 쓰지 않습니다.
 - 공개 상태 확인 주소만 부르므로 시크릿이 필요 없습니다.
 
 ## GitHub Webhook 설정
