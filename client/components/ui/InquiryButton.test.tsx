@@ -32,7 +32,9 @@ describe("InquiryButton", () => {
     linkProps.length = 0;
     render(<InquiryButton lift="bottom-navigation" />);
 
-    expect(screen.getByRole("link", { name: "문의하기" })).toHaveAttribute("href", "/inquiry?from=%2Fproducts");
+    const link = screen.getByRole("link", { name: "문의하기" });
+    expect(link).toHaveAttribute("href", "/inquiry?from=%2Fproducts");
+    expect(link).toHaveAttribute("rel", "nofollow");
     expect(linkProps.at(-1)).toEqual({ href: "/inquiry?from=%2Fproducts", prefetch: false });
   });
 

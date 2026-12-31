@@ -51,7 +51,7 @@ describe("robots", () => {
       rules: {
         userAgent: "*",
         allow: ["/", "/products/"],
-        disallow: ["/api/", "/products", "/share/"],
+        disallow: ["/api/", "/inquiry", "/products", "/share/"],
       },
       sitemap: "https://poudy.site/sitemap.xml",
     });
