@@ -272,6 +272,7 @@ describe("initAnalytics", () => {
         autocapture: false,
         capture_pageleave: false,
         capture_pageview: false,
+        custom_blocked_useragents: ["Yeti"],
       }),
     );
   });

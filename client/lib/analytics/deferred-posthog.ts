@@ -146,9 +146,12 @@ const prepareNavigation = (start: () => Promise<void>): Promise<void> =>
     });
   });
 
+/** posthog-js 기본 봇 목록에 빠진 네이버 Yeti 크롤러의 불필요한 SDK 로드와 /ingest 400 재시도를 막는다. */
+const isBlockedCrawler = (): boolean => /\bYeti\//i.test(navigator.userAgent ?? "");
+
 /** 초기 번들에는 큐만 포함하고, 무거운 SDK와 녹화 기능은 화면 로딩 이후 가져온다. */
 export const deferPosthog = (key: string): (() => Promise<void>) => {
-  if (["1", "yes"].includes(navigator.doNotTrack?.toLowerCase() ?? "")) return async () => {};
+  if (["1", "yes"].includes(navigator.doNotTrack?.toLowerCase() ?? "") || isBlockedCrawler()) return async () => {};
   entryContext();
   const pending: PendingCapture[] = [];
   const buffer = bufferedClient(pending);

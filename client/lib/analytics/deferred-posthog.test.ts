@@ -16,6 +16,7 @@ vi.mock("./posthog-client", () => ({ createPosthog: mocks.create }));
 
 let originalPush: History["pushState"];
 let originalReplace: History["replaceState"];
+let originalUserAgent: string;
 
 const load = async () => {
   vi.resetModules();
@@ -37,8 +38,10 @@ beforeEach(() => {
   });
   originalPush = window.history.pushState;
   originalReplace = window.history.replaceState;
+  originalUserAgent = navigator.userAgent;
   window.history.replaceState(null, "", "/?utm_source=original");
   Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true });
+  Object.defineProperty(navigator, "userAgent", { value: originalUserAgent, configurable: true });
 });
 
 afterEach(async () => {
@@ -46,6 +49,7 @@ afterEach(async () => {
   if (mocks.schedule.mock.calls.length && !mocks.setConfig.mock.calls.length) await start();
   window.history.pushState = originalPush;
   window.history.replaceState = originalReplace;
+  Object.defineProperty(navigator, "userAgent", { value: originalUserAgent, configurable: true });
   delete window.posthog;
   vi.useRealTimers();
 });
@@ -250,6 +254,18 @@ describe("deferPosthog", () => {
     await flush();
     expect(window.posthog).toBeUndefined();
     expect(mocks.schedule).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko; compatible; Yeti/1.1; +https://naver.me/spd) Chrome/153.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (compatible; Yeti/1.1; +https://naver.me/spd)",
+  ])("네이버 Yeti 크롤러(%s)면 큐와 SDK를 만들지 않는다", async (userAgent) => {
+    Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true });
+    const flush = await load();
+    await flush();
+    expect(window.posthog).toBeUndefined();
+    expect(mocks.schedule).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("초기화 실패 후 다음 조작에서 재시도하고 대기 이벤트를 한 번만 보낸다", async () => {
