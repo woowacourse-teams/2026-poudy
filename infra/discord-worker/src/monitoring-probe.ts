@@ -1,6 +1,7 @@
 import { sendDiscordEmbed } from "./discord.ts";
 import { type DiscordEmbed, embedColors } from "./embeds/shared.ts";
 import type { WorkerEnv } from "./routing.ts";
+import { deleteOpsState, readOpsState, writeOpsState } from "./worker-state.ts";
 
 // 서비스 경보는 모두 모니터링 서버의 Grafana 가 보낸다. 그 서버가 죽으면 경보도 함께
 // 멈추므로, AWS 밖에서 도는 이 Worker 가 Grafana 를 직접 확인한다.
@@ -50,9 +51,9 @@ function monitoringEmbed(down: boolean, since: number, now: number): DiscordEmbe
   };
 }
 
-// KV 쓰기는 하루 1,000번이 한도라, 상태가 바뀔 때만 쓴다.
+// 상태가 바뀔 때만 Durable Object SQLite 에 쓴다.
 export async function probeMonitoring(env: WorkerEnv, now: number = Date.now()): Promise<void> {
-  const storage = env.WORKFLOW_RUNS;
+  const storage = env.WORKER_STATE;
   const webhookUrl = env.DISCORD_WEBHOOK_PRODUCTION;
 
   if (!storage || !webhookUrl) {
@@ -60,7 +61,7 @@ export async function probeMonitoring(env: WorkerEnv, now: number = Date.now()):
   }
 
   const healthy = await isMonitoringHealthy();
-  const stored = await storage.get(stateKey);
+  const stored = await readOpsState(storage, stateKey);
   const state: DownState | undefined = stored ? JSON.parse(stored) : undefined;
 
   if (healthy) {
@@ -78,12 +79,12 @@ export async function probeMonitoring(env: WorkerEnv, now: number = Date.now()):
       }
     }
 
-    await storage.delete(stateKey);
+    await deleteOpsState(storage, stateKey);
     return;
   }
 
   if (!state) {
-    await storage.put(stateKey, JSON.stringify({ since: now, alerted: false } satisfies DownState));
+    await writeOpsState(storage, stateKey, JSON.stringify({ since: now, alerted: false } satisfies DownState));
     return;
   }
 
@@ -94,6 +95,6 @@ export async function probeMonitoring(env: WorkerEnv, now: number = Date.now()):
   const result = await sendDiscordEmbed(webhookUrl, monitoringEmbed(true, state.since, now));
 
   if (result.kind === "delivered") {
-    await storage.put(stateKey, JSON.stringify({ since: state.since, alerted: true } satisfies DownState));
+    await writeOpsState(storage, stateKey, JSON.stringify({ since: state.since, alerted: true } satisfies DownState));
   }
 }

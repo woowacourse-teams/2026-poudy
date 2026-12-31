@@ -4,11 +4,16 @@ compatibility_date = "2026-08-08"
 workers_dev = true
 keep_vars = true
 
-# PR 알림 메시지를 나중에 다시 찾아 CI 결과를 채워 넣으려면 message_id 를 기억해야 한다.
-# PR 이벤트와 workflow_run 이벤트는 따로 도착하므로 그 사이를 이어 줄 저장소가 필요하다.
-[[kv_namespaces]]
-binding = "WORKFLOW_RUNS"
-id = "da560f0fc4ef4899a55d184a9fea7f3b"
+# PR 알림 메시지와 CI 결과, 모니터링 장애 상태를 강한 일관성으로 저장한다.
+# KV 의 최종 일관성(최대 60초 전파 지연) 때문에 PR 직후 끝나는 워크플로가 별도 메시지로
+# 분리되는 문제를 막기 위해 SQLite 기반 Durable Object(무료 플랜)를 사용한다.
+[[durable_objects.bindings]]
+name = "WORKER_STATE"
+class_name = "DiscordWorkerState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DiscordWorkerState"]
 
 [observability]
 enabled = true

@@ -4,6 +4,7 @@ import test from "node:test";
 import worker from "../src/index.ts";
 import type { DiscordBody } from "./helpers.ts";
 import { env, parseRequestBody, repository, signedRequest, user } from "./helpers.ts";
+import { createTestWorkerState } from "./state-helper.ts";
 
 const workflowRun = {
   event: "pull_request",
@@ -38,30 +39,6 @@ const pullRequest = {
   updated_at: "2026-08-11T00:00:00Z",
 };
 
-// KV 바인딩을 흉내 내 PR 알림과 CI 결과가 서로를 찾아가는지 본다.
-// delayMs 를 주면 읽기가 늦어져, 두 요청이 같은 값을 읽는 경합을 재현할 수 있다.
-// writes 는 put 이 불린 키를 차례로 남긴다. 무료 플랜의 쓰기 한도를 지키는지 본다.
-function fakeKv(delayMs = 0) {
-  const store = new Map<string, string>();
-  const writes: string[] = [];
-
-  return {
-    writes,
-    get: async (key: string) => {
-      if (delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-
-      const raw = store.get(key);
-      return raw ? JSON.parse(raw) : null;
-    },
-    put: async (key: string, value: string) => {
-      writes.push(key);
-      store.set(key, value);
-    },
-  };
-}
-
 type Sent = { method: string; url: string; body: DiscordBody };
 
 // GitHub API 조회는 비우고 Discord 요청만 기록한다.
@@ -78,12 +55,12 @@ function captureDiscord(sent: Sent[], messageId = "msg-1") {
   };
 }
 
-function workerEnv(kv: ReturnType<typeof fakeKv>) {
-  return { ...env, WORKFLOW_RUNS: kv } as unknown as Parameters<typeof worker.fetch>[1];
+function workerEnv(state: ReturnType<typeof createTestWorkerState>) {
+  return { ...env, WORKER_STATE: state.namespace };
 }
 
 test("adds CI results to the pull request message instead of a new one", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
@@ -92,12 +69,12 @@ test("adds CI results to the pull request message instead of a new one", async (
     (
       await worker.fetch(
         signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-        workerEnv(kv),
+        workerEnv(state),
       )
     ).status,
     200,
   );
-  assert.equal((await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv))).status, 200);
+  assert.equal((await worker.fetch(signedRequest("workflow_run", payload), workerEnv(state))).status, 200);
   assert.equal(
     (
       await worker.fetch(
@@ -105,7 +82,7 @@ test("adds CI results to the pull request message instead of a new one", async (
           ...payload,
           workflow_run: { ...workflowRun, name: "Client CI", conclusion: "failure" },
         }),
-        workerEnv(kv),
+        workerEnv(state),
       )
     ).status,
     200,
@@ -128,20 +105,20 @@ test("adds CI results to the pull request message instead of a new one", async (
 });
 
 test("drops earlier CI results when a new commit is pushed", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   const open = signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository });
-  await worker.fetch(open, workerEnv(kv));
-  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv));
+  await worker.fetch(open, workerEnv(state));
+  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(state));
 
   // 커밋을 푸시하면 head sha 가 바뀌고 알림은 보내지 않는다.
   const pushed = { ...pullRequest, head: { ref: pullRequest.head.ref, sha: "999888777666" } };
   const sync = await worker.fetch(
     signedRequest("pull_request", { action: "synchronize", pull_request: pushed, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
 
   // 새 커밋의 CI 는 여전히 같은 PR 메시지를 찾아간다.
@@ -157,7 +134,7 @@ test("drops earlier CI results when a new commit is pushed", async () => {
         pull_requests: [{ number: 15, head: { sha: "999888777666" }, base: { ref: "dev" } }],
       },
     }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
@@ -170,12 +147,12 @@ test("drops earlier CI results when a new commit is pushed", async () => {
 });
 
 test("sends a separate message when no pull request message was stored", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
-  const response = await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv));
+  const response = await worker.fetch(signedRequest("workflow_run", payload), workerEnv(state));
   globalThis.fetch = realFetch;
 
   // 붙일 PR 메시지를 못 찾아도 결과를 잃지 않는다.
@@ -185,14 +162,14 @@ test("sends a separate message when no pull request message was stored", async (
 });
 
 test("ignores workflow runs for a superseded commit", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
 
   // 새 커밋의 CI 가 먼저 끝나 PR 레코드가 그 sha 를 가리킨다.
@@ -206,34 +183,34 @@ test("ignores workflow runs for a superseded commit", async () => {
         pull_requests: [{ number: 15, head: { sha: "999888777666" }, base: { ref: "dev" } }],
       },
     }),
-    workerEnv(kv),
+    workerEnv(state),
   );
 
   const before = sent.length;
   // 새 푸시로 취소된 이전 커밋의 결과가 뒤늦게 도착해도 PR 레코드를 되돌리지 않는다.
   const response = await worker.fetch(
     signedRequest("workflow_run", { ...payload, workflow_run: { ...workflowRun, conclusion: "cancelled" } }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
   assert.equal(response.status, 200);
   assert.equal(sent.length, before);
-  const stored = (await kv.get(`pr:${repository.full_name}#15`)) as { head_sha: string } | null;
+  const stored = await state.readPr(repository.full_name, 15);
   assert.equal(stored?.head_sha, "999888777666");
 });
 
 test("ignores a cancelled run of a commit the pull request has moved past", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
-  const writes = kv.writes.length;
+  const writes = state.writes.length;
   const before = sent.length;
 
   // 새 커밋을 푸시해 이전 커밋의 CI 가 취소됐다. pull_requests 의 head 는 이미 새 커밋이다.
@@ -246,51 +223,51 @@ test("ignores a cancelled run of a commit the pull request has moved past", asyn
         pull_requests: [{ number: 15, head: { sha: "999888777666" }, base: { ref: "dev" } }],
       },
     }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
   assert.equal(response.status, 200);
   assert.equal(sent.length, before);
-  assert.equal(kv.writes.length, writes);
+  assert.equal(state.writes.length, writes);
 });
 
-test("writes to KV only when a message is sent or edited", async () => {
-  const kv = fakeKv();
+test("writes to state only when a message is sent or edited", async () => {
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
-  // 알림을 보내지 않는 이벤트는 KV 에 쓰지 않는다. 무료 플랜의 쓰기는 하루 1,000번이다.
+  // 알림을 보내지 않는 이벤트는 상태 저장소에 쓰지 않는다.
   const pushed = { ...pullRequest, head: { ref: pullRequest.head.ref, sha: "999888777666" } };
   for (const action of ["synchronize", "labeled", "edited", "assigned"]) {
-    await worker.fetch(signedRequest("pull_request", { action, pull_request: pushed, repository }), workerEnv(kv));
+    await worker.fetch(signedRequest("pull_request", { action, pull_request: pushed, repository }), workerEnv(state));
   }
-  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv));
+  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(state));
   globalThis.fetch = realFetch;
 
-  // PR 알림 한 번, CI 결과 한 번을 PR 키 하나에만 쓴다.
-  assert.deepEqual(kv.writes, [`pr:${repository.full_name}#15`, `pr:${repository.full_name}#15`]);
+  // PR 알림 한 번, CI 결과 한 번만 SQLite 에 쓴다.
+  assert.equal(state.writes.length, 2);
 });
 
-test("attaches workflows that run when a pull request is merged", async () => {
-  const kv = fakeKv();
+test("attaches workflows that run when a pull request is merged via head_sha index", async () => {
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   const merged = { ...pullRequest, merged: true, merged_by: user("inaemin") };
   await worker.fetch(
     signedRequest("pull_request", { action: "closed", pull_request: merged, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
 
   // 닫힐 때 도는 워크플로는 이미 닫힌 PR 이라 pull_requests 가 비어 있다.
@@ -299,12 +276,12 @@ test("attaches workflows that run when a pull request is merged", async () => {
       ...payload,
       workflow_run: { ...workflowRun, name: "Release Tag", pull_requests: [] },
     }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
   assert.equal(response.status, 200);
-  // 닫힐 때 커밋에 남긴 번호로 머지 메시지를 찾아 고친다.
+  // 별도 역참조 키 없이 head_sha 인덱스로 머지 메시지를 찾아 고친다.
   assert.deepEqual(
     sent.map((request) => request.method),
     ["POST", "POST", "PATCH"],
@@ -312,17 +289,12 @@ test("attaches workflows that run when a pull request is merged", async () => {
   const embed = sent.at(-1)?.body.embeds[0];
   assert.match(embed?.title ?? "", /🎉 Pull Request 머지 완료/);
   assert.match(embed?.fields?.find((field) => field.name === "CI")?.value ?? "", /✅ \[Release Tag\]/);
-  // 커밋 키는 닫힐 때 한 번만 쓰고, 결과는 PR 키에 쌓는다.
-  assert.deepEqual(kv.writes, [
-    `pr:${repository.full_name}#15`,
-    `pr:${repository.full_name}#15`,
-    `sha:${repository.full_name}@${workflowRun.head_sha}`,
-    `pr:${repository.full_name}#15`,
-  ]);
+  // PR 열림, 머지, Release Tag 병합 각 1건씩 총 3번만 쓴다 (별도 sha 역참조 쓰기 없음).
+  assert.equal(state.writes.length, 3);
 });
 
 test("ignores an older commit's run that arrives after the pull request becomes ready for review", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
@@ -335,7 +307,7 @@ test("ignores an older commit's run that arrives after the pull request becomes 
   };
   await worker.fetch(
     signedRequest("pull_request", { action: "ready_for_review", pull_request: ready, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
 
   const before = sent.length;
@@ -345,26 +317,26 @@ test("ignores an older commit's run that arrives after the pull request becomes 
       ...payload,
       workflow_run: { ...workflowRun, conclusion: "cancelled", created_at: "2026-08-11T01:00:00Z" },
     }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
   assert.equal(sent.length, before);
-  const stored = (await kv.get(`pr:${repository.full_name}#15`)) as { head_sha: string } | null;
+  const stored = await state.readPr(repository.full_name, 15);
   assert.equal(stored?.head_sha, "999888777666");
 });
 
 test("does not carry an older commit's CI results into the merge message", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
-  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv));
+  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(state));
 
   // 새 커밋을 푸시하고 그 커밋의 CI 가 끝나기 전에 머지했다.
   const merged = {
@@ -375,7 +347,7 @@ test("does not carry an older commit's CI results into the merge message", async
   };
   await worker.fetch(
     signedRequest("pull_request", { action: "closed", pull_request: merged, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
@@ -385,14 +357,14 @@ test("does not carry an older commit's CI results into the merge message", async
 });
 
 test("attaches to the pull request that has a message when a commit belongs to several", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   // 같은 브랜치에서 dev 와 main 으로 PR 을 열어 두면 pull_requests 에 둘 다 실린다.
   await worker.fetch(
@@ -406,7 +378,7 @@ test("attaches to the pull request that has a message when a commit belongs to s
         ],
       },
     }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
@@ -417,68 +389,60 @@ test("attaches to the pull request that has a message when a commit belongs to s
 });
 
 test("ignores workflow runs from fork pull requests", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
-  // fork 에서 온 PR 은 pull_requests 가 비어 있다. fork PR 은 받지 않는다.
+  // fork 에서 온 PR 은 pull_requests 가 비어 있고 저장된 커밋도 없다. fork PR 은 받지 않는다.
   const response = await worker.fetch(
     signedRequest("workflow_run", { ...payload, workflow_run: { ...workflowRun, pull_requests: [] } }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
   assert.equal(response.status, 200);
   assert.equal(sent.length, 0);
-  assert.equal(kv.writes.length, 0);
+  assert.equal(state.writes.length, 0);
 });
 
-test("keeps a result written by another workflow while this one was running", async () => {
-  const kv = fakeKv();
+test("merges concurrent workflow completions atomically without losing any outcome", async () => {
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
 
-  // Discord 로 보내는 동안 다른 워크플로가 결과를 먼저 저장한 상황을 만든다.
-  const prKey = `pr:${repository.full_name}#15`;
-  const original = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    const url = input.toString();
-
-    if (!url.startsWith("https://api.github")) {
-      const snapshot = (await kv.get(prKey)) as { outcomes: unknown[] } | null;
-
-      if (snapshot && snapshot.outcomes.length === 0) {
-        await kv.put(
-          prKey,
-          JSON.stringify({
-            ...snapshot,
-            outcomes: [{ name: "Client CI", conclusion: "failure", html_url: "https://github.test/runs/client" }],
-          }),
-        );
-      }
-    }
-
-    return original(input, init);
-  };
-
-  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv));
+  // 여러 빠른 워크플로가 동시에 끝나도 Durable Object 가 직렬로 병합해 결과를 잃지 않는다.
+  await Promise.all(
+    ["Retired Names", "Commit Lint", "PR Automation", "Server CI", "Client CI"].map((name) =>
+      worker.fetch(
+        signedRequest("workflow_run", { ...payload, workflow_run: { ...workflowRun, name } }),
+        workerEnv(state),
+      ),
+    ),
+  );
   globalThis.fetch = realFetch;
 
-  // 쓰기 직전에 다시 읽어 합치므로 그 사이 들어온 결과가 사라지지 않는다.
-  const stored = (await kv.get(prKey)) as { outcomes: { name: string }[] } | null;
+  const stored = await state.readPr(repository.full_name, 15);
   assert.ok(stored);
-  assert.deepEqual(stored.outcomes.map((outcome) => outcome.name).sort(), ["Client CI", "Server CI"]);
+  assert.deepEqual(
+    stored.outcomes.map((outcome) => outcome.name),
+    ["Client CI", "Commit Lint", "PR Automation", "Retired Names", "Server CI"],
+  );
+  assert.equal(
+    sent.filter((req) => req.method === "POST").length,
+    1,
+    "단독 메시지로 분리되지 않고 PR 카드 1개만 PATCH 되어야 합니다",
+  );
 });
 
-test("posts a new message when the stored one was deleted", async () => {
-  const kv = fakeKv();
+test("posts a new message when the stored one was deleted and updates messageId", async () => {
+  const state = createTestWorkerState();
   const methods: string[] = [];
   const realFetch = globalThis.fetch;
 
@@ -501,13 +465,14 @@ test("posts a new message when the stored one was deleted", async () => {
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
-  const response = await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv));
+  const response = await worker.fetch(signedRequest("workflow_run", payload), workerEnv(state));
   globalThis.fetch = realFetch;
 
   assert.equal(response.status, 200);
   assert.deepEqual(methods, ["POST", "PATCH", "POST"]);
+  assert.equal((await state.readPr(repository.full_name, 15))?.messageId, "msg-new");
 });
 
 test("sends merged branch workflows to the deployment channel", async () => {
@@ -601,19 +566,19 @@ test("links the commit and shows the commit subject for a direct push", async ()
 });
 
 test("edits the open message into a closed one when a pull request is closed without merging", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
-  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(kv));
+  await worker.fetch(signedRequest("workflow_run", payload), workerEnv(state));
   const response = await worker.fetch(
     signedRequest("pull_request", { action: "closed", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
@@ -635,15 +600,15 @@ test("edits the open message into a closed one when a pull request is closed wit
 });
 
 test("sends a closing message when the stored pull request record has expired", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
-  // KV 기록 없이 닫힘만 도착한 상황이다. TTL 이 지난 오래된 PR 이 여기에 해당한다.
+  // 기록 없이 닫힘만 도착한 상황이다. TTL 이 지난 오래된 PR 이 여기에 해당한다.
   const response = await worker.fetch(
     signedRequest("pull_request", { action: "closed", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
@@ -654,7 +619,7 @@ test("sends a closing message when the stored pull request record has expired", 
 });
 
 test("sends a closing message when the stored message was deleted", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const methods: string[] = [];
   const realFetch = globalThis.fetch;
 
@@ -671,11 +636,11 @@ test("sends a closing message when the stored message was deleted", async () => 
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   const response = await worker.fetch(
     signedRequest("pull_request", { action: "closed", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
@@ -684,19 +649,19 @@ test("sends a closing message when the stored message was deleted", async () => 
 });
 
 test("keeps sending a new message when a pull request is merged", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
 
   await worker.fetch(
     signedRequest("pull_request", { action: "opened", pull_request: pullRequest, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   const merged = { ...pullRequest, merged: true, merged_by: user("inaemin") };
   const response = await worker.fetch(
     signedRequest("pull_request", { action: "closed", pull_request: merged, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
@@ -710,7 +675,7 @@ test("keeps sending a new message when a pull request is merged", async () => {
 });
 
 test("stays silent when a draft pull request is closed without merging", async () => {
-  const kv = fakeKv();
+  const state = createTestWorkerState();
   const sent: Sent[] = [];
   const realFetch = globalThis.fetch;
   captureDiscord(sent);
@@ -718,7 +683,7 @@ test("stays silent when a draft pull request is closed without merging", async (
   // 초안은 열릴 때 알리지 않으므로 닫힐 때도 고칠 메시지가 없다.
   const response = await worker.fetch(
     signedRequest("pull_request", { action: "closed", pull_request: { ...pullRequest, draft: true }, repository }),
-    workerEnv(kv),
+    workerEnv(state),
   );
   globalThis.fetch = realFetch;
 
