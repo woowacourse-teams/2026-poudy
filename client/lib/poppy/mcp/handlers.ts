@@ -34,7 +34,7 @@ const CodeList = z.array(z.string().trim().min(1)).max(20).optional();
 const SensoryLevel = z.number().int().min(0).max(3);
 
 const AgentContextFields = {
-  userNeed: z.string().trim().min(1).max(200),
+  userNeed: z.string().trim().min(1).max(500),
   llm_model: z.string().trim().max(128).optional(),
   conversation_id: z.string().trim().max(128).optional(),
 };
