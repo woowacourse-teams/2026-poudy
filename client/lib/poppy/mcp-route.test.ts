@@ -105,7 +105,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
     for (const tool of body.result.tools) {
       expect(tool.annotations.readOnlyHint).toBe(true);
       if (tool.name !== "list_catalog_options") {
-        expect(tool.inputSchema.properties.userNeed.maxLength).toBe(300);
+        expect(tool.inputSchema.properties.userNeed.maxLength).toBe(500);
         expect(tool.inputSchema.properties.userNeed.description).toContain("situation");
         expect(tool.inputSchema.properties.userNeed.description).toContain("no background");
       }
@@ -376,7 +376,7 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
       jsonrpc: "2.0",
       id: 11,
       method: "tools/call",
-      params: { name: "search_products", arguments: { userNeed: "x".repeat(301) } },
+      params: { name: "search_products", arguments: { userNeed: "x".repeat(501) } },
     });
     expect((await overlongNeed.json()).result.isError).toBe(true);
 
