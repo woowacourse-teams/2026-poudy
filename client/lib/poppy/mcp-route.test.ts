@@ -130,7 +130,66 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
         { id: 103, koreanName: "판테놀", englishName: "Panthenol" },
       ]);
     });
-    vi.spyOn(productsApi, "fetchProductComparison").mockResolvedValue({ items: [] });
+    vi.spyOn(productsApi, "fetchProductComparison").mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          name: "크림 A",
+          brand: { id: 1, name: "파우디", englishName: "Poudy", imageUrl: "" },
+          categories: [],
+          marks: [],
+          imageUrl: "",
+          variants: [],
+          productParts: [],
+          updatedAt: "2026-12-29T00:00:00Z",
+          selectedPart: {
+            id: 10,
+            name: null,
+            moistureLevel: 3,
+            oilLevel: 1,
+            skinEffects: [{ code: "MOISTURIZING", name: "보습" }],
+            cautionGroups: [
+              {
+                code: "FRAGRANCE_ALLERGENS",
+                name: "향료·알레르기 유발",
+                contains: true,
+                ingredients: [{ id: 201, koreanName: "향료" }],
+              },
+            ],
+            myFilterStatus: "GUEST",
+            myFilterIngredients: [],
+          },
+        },
+        {
+          id: 2,
+          name: "크림 B",
+          brand: { id: 1, name: "파우디", englishName: "Poudy", imageUrl: "" },
+          categories: [],
+          marks: [],
+          imageUrl: "",
+          variants: [],
+          productParts: [],
+          updatedAt: "2026-12-29T00:00:00Z",
+          selectedPart: {
+            id: 20,
+            name: null,
+            moistureLevel: 3,
+            oilLevel: 1,
+            skinEffects: [{ code: "SOOTHING", name: "진정" }],
+            cautionGroups: [
+              {
+                code: "FRAGRANCE_ALLERGENS",
+                name: "향료·알레르기 유발",
+                contains: false,
+                ingredients: [],
+              },
+            ],
+            myFilterStatus: "GUEST",
+            myFilterIngredients: [],
+          },
+        },
+      ],
+    });
 
     const res = await postRpc({
       jsonrpc: "2.0",
@@ -153,6 +212,50 @@ describe("MCP Streamable HTTP endpoint (/mcp)", () => {
     expect(data.products[0].marks).toEqual(["비건"]);
     expect(data.products[0].moistureLabel).toBe("높음");
     expect(data.products[0].oilLabel).toBe("낮음");
+    expect(data.products[0].cautionGroups).toEqual([
+      { code: "FRAGRANCE_ALLERGENS", name: "향료·알레르기 유발", ingredients: ["향료"] },
+    ]);
+    expect(data.products[1].cautionGroups).toEqual([]);
+    expect(data.products[0].topSkinEffects).toEqual(["보습"]);
+    expect(data.products[1].topSkinEffects).toEqual(["진정"]);
+    expect(data.warning).toBeUndefined();
+  });
+
+  it("returns null cautionGroups and topSkinEffects with a warning when comparison API fails", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://poudy.site");
+    vi.spyOn(console, "info").mockImplementation(() => {});
+
+    vi.spyOn(productsApi, "fetchProductDetail").mockImplementation(async (productId) => {
+      if (productId === 1) {
+        return makeProductDetail(1, "크림 A", [
+          { id: 100, koreanName: "정제수", englishName: "Water" },
+          { id: 102, koreanName: "나이아신아마이드", englishName: "Niacinamide" },
+        ]);
+      }
+      return makeProductDetail(2, "크림 B", [
+        { id: 100, koreanName: "정제수", englishName: "Water" },
+        { id: 103, koreanName: "판테놀", englishName: "Panthenol" },
+      ]);
+    });
+    vi.spyOn(productsApi, "fetchProductComparison").mockRejectedValue(new Error("comparison API timeout"));
+
+    const res = await postRpc({
+      jsonrpc: "2.0",
+      id: 50,
+      method: "tools/call",
+      params: { name: "compare_products", arguments: { productIds: [1, 2], userNeed: "민감성 피부 크림 비교" } },
+    });
+    const body = await res.json();
+    const data = body.result.structuredContent;
+
+    expect(body.result.isError).toBe(false);
+    expect(data.sharedIngredientCount).toBe(1);
+    expect(data.products[0].variants).toHaveLength(1);
+    expect(data.products[0].cautionGroups).toBeNull();
+    expect(data.products[1].cautionGroups).toBeNull();
+    expect(data.products[0].topSkinEffects).toBeNull();
+    expect(data.products[1].topSkinEffects).toBeNull();
+    expect(data.warning).toContain("null은 주의 성분 없음을 뜻하지 않으며");
   });
 
   it("maps unified skinTypes including SENSITIVE and integer sensory levels in search_products", async () => {

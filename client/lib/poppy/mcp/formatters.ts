@@ -107,10 +107,21 @@ const computeSharedIngredients = (maps: readonly Map<number, IngredientRef>[]): 
   return [...first.values()].filter((ing) => rest.every((other) => other.has(ing.id)));
 };
 
-const cautionGroupsOf = (comparison?: ProductComparisonItemResponse) =>
-  comparison?.selectedPart?.cautionGroups
+const COMPARISON_UNAVAILABLE_WARNING =
+  "비교 요약 API 조회에 실패해 일부 제품의 cautionGroups(주의 성분)와 topSkinEffects는 null로 반환되었습니다. null은 주의 성분 없음을 뜻하지 않으며, 전성분·가격 정보는 각 제품 상세 기준입니다.";
+
+const cautionGroupsOf = (comparison?: ProductComparisonItemResponse) => {
+  const groups = comparison?.selectedPart?.cautionGroups;
+  if (!groups) return null;
+  return groups
     .filter((g) => g.contains)
-    .map((g) => ({ code: g.code, name: g.name, ingredients: g.ingredients.map((i) => i.koreanName) })) ?? [];
+    .map((g) => ({ code: g.code, name: g.name, ingredients: g.ingredients.map((i) => i.koreanName) }));
+};
+
+const topSkinEffectsOf = (comparison?: ProductComparisonItemResponse): string[] | null => {
+  const effects = comparison?.selectedPart?.skinEffects;
+  return effects ? effects.map((e) => e.name) : null;
+};
 
 const formatComparedProduct = (entry: ComparedEntry, otherSets: readonly Map<number, IngredientRef>[], origin: URL) => {
   const { detail, comparison } = entry;
@@ -133,7 +144,7 @@ const formatComparedProduct = (entry: ComparedEntry, otherSets: readonly Map<num
     oilLevel: oil,
     oilLabel: sensoryLabelOf(oil),
     sensitiveSkin: detail.sensitiveSkin,
-    topSkinEffects: comparison?.selectedPart?.skinEffects.map((e) => e.name) ?? [],
+    topSkinEffects: topSkinEffectsOf(comparison),
     cautionGroups: cautionGroupsOf(comparison),
     totalIngredientCount: ownIngredients.length,
     uniqueIngredientCount: uniqueIngredients.length,
@@ -145,18 +156,21 @@ export const formatProductComparison = (entries: readonly ComparedEntry[], origi
   const ingredientMaps = entries.map((entry) => ingredientSetOf(entry.detail));
   const sharedIngredients = computeSharedIngredients(ingredientMaps);
   const selections = entries.map((e) => ({ productId: e.detail.id }));
+  const products = entries.map((entry, idx) =>
+    formatComparedProduct(
+      entry,
+      ingredientMaps.filter((_, otherIdx) => otherIdx !== idx),
+      origin,
+    ),
+  );
+  const comparisonUnavailable = products.some((p) => p.cautionGroups === null || p.topSkinEffects === null);
 
   return {
     compareUrl: urlOf(origin, comparisonHref(selections)),
     sharedIngredientCount: sharedIngredients.length,
     sharedIngredients,
-    products: entries.map((entry, idx) =>
-      formatComparedProduct(
-        entry,
-        ingredientMaps.filter((_, otherIdx) => otherIdx !== idx),
-        origin,
-      ),
-    ),
+    products,
+    ...(comparisonUnavailable ? { warning: COMPARISON_UNAVAILABLE_WARNING } : {}),
     note: DATA_DISCLAIMER,
   };
 };

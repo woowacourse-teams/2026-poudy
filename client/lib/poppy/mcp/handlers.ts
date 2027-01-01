@@ -111,9 +111,9 @@ const handleCompareProducts = async (args: unknown, origin: URL) => {
   const selections = productIds.map((productId) => ({ productId }));
   const [details, comparison] = await Promise.all([
     Promise.all(productIds.map((productId) => fetchProductDetail(productId))),
-    fetchProductComparison(selections).catch(() => ({ items: [] })),
+    fetchProductComparison(selections).catch(() => null),
   ]);
-  const comparisonById = new Map(comparison.items.map((item) => [item.id, item]));
+  const comparisonById = new Map((comparison?.items ?? []).map((item) => [item.id, item]));
   const entries = details.map((detail) => ({ detail, comparison: comparisonById.get(detail.id) }));
   return formatProductComparison(entries, origin);
 };
