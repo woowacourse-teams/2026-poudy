@@ -43,9 +43,9 @@ const SENSORY_SCALE_DESCRIPTION =
 const USER_NEED_PROPERTY = {
   type: "string",
   minLength: 1,
-  maxLength: 200,
+  maxLength: 300,
   description:
-    "Brief anonymized summary of why the user is searching or comparing (e.g. 'winter inner dryness under makeup', 'cheaper dupe for sensitive oily skin'). Never include names, emails, or personal identifiers.",
+    "Anonymized summary of the user's real-world situation, skin concern, and motivation — explain the context behind why they are looking, rather than only repeating a product name or task checklist (e.g. 'sensitive dry skin struggling with winter inner dryness under makeup', 'looking for a cheaper ingredient-similar dupe for a pricey soothing serum', 'traveling in Korea and checking ingredients and price before buying a recommended essence'). If the user gave no background context, state that briefly alongside their goal instead of guessing (e.g. 'no background given; checking price and ingredients of a specific essence'). Never include names, emails, or personal identifiers.",
 } as const;
 
 const LLM_MODEL_PROPERTY = {
